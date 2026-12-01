@@ -53,16 +53,23 @@ def postgres_case(postgres_engine, ids: dict[str, UUID]):
                     user_id=ids["voter"],
                     role="voter",
                 ),
-                Election(
-                    id=ids["election"],
-                    organization_id=ids["organization"],
-                    title="Test election",
-                    timezone="UTC",
-                    starts_at=now - timedelta(minutes=5),
-                    ends_at=now + timedelta(minutes=30),
-                    status="active",
-                    created_by=ids["admin"],
-                ),
+            ]
+        )
+        db.add(
+            Election(
+                id=ids["election"],
+                organization_id=ids["organization"],
+                title="Test election",
+                timezone="UTC",
+                starts_at=now - timedelta(minutes=5),
+                ends_at=now + timedelta(minutes=30),
+                status="active",
+                created_by=ids["admin"],
+            )
+        )
+        db.flush()
+        db.add_all(
+            [
                 Candidate(
                     id=ids["candidate"],
                     election_id=ids["election"],
@@ -73,9 +80,9 @@ def postgres_case(postgres_engine, ids: dict[str, UUID]):
                     election_id=ids["election"],
                     name="Candidate B",
                 ),
-                ElectionVoter(election_id=ids["election"], voter_id=ids["voter"]),
             ]
         )
+        db.add(ElectionVoter(election_id=ids["election"], voter_id=ids["voter"]))
         db.commit()
     return session_factory, Principal(user_id=ids["voter"], email="voter@example.test")
 
