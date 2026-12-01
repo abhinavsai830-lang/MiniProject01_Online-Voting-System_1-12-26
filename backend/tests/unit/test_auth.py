@@ -105,7 +105,7 @@ def test_rejects_unsupported_algorithm(monkeypatch, signing_key, settings):
 
 def test_reports_missing_auth_provider_configuration():
     with pytest.raises(HTTPException) as error:
-        auth.verify_supabase_access_token("token", Settings())
+        auth.verify_supabase_access_token("token", Settings(supabase_url=None))
 
     assert error.value.status_code == 503
 

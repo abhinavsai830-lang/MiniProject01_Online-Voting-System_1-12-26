@@ -3,8 +3,9 @@
 FastAPI generates the OpenAPI document at `/openapi.json` and interactive docs at
 `/docs`. Operational probes are intentionally unversioned; application routes
 use `/api/v1`. All application routes require a Supabase bearer access token.
-The verifier and authorization behavior are covered by unit/API tests, but a
-live Supabase project is not configured.
+The verifier and authorization behavior are covered by unit/API tests. The
+development Supabase PostgreSQL connection is configured and verified; live
+Supabase sign-in/JWKS behavior has not been exercised end to end.
 
 ## Operations
 

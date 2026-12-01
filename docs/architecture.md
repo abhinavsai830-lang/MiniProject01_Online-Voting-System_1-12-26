@@ -2,19 +2,19 @@
 
 ## Scope and status
 
-The project is a modular monolith for small institutional elections. The current
-workspace contains a responsive public landing page and a FastAPI backend with
-Supabase JWT verification, server-side authorization, organization/election
-routes, transactional voting services, result publication, and an initial
-Alembic revision.
+The project is a modular monolith for small institutional elections. It contains
+a responsive public landing page, a Supabase-authenticated election workspace,
+and a FastAPI backend with JWT verification, server-side authorization,
+organization/election routes, transactional voting services, result publication,
+and an initial Alembic revision. The development Supabase PostgreSQL connection
+was verified and the initial schema migration was applied.
 
-The frontend does not yet provide login or authenticated election workflows.
-Supabase credentials, production database controls, PostgreSQL concurrency
-behavior, and independent security review are outstanding. Do not use this
-implementation for real elections.
+Live Supabase sign-in/JWKS behavior, production database controls, load testing,
+operational recovery, and independent security review remain outstanding. Do
+not use this implementation for real elections.
 
 ```text
-Browser (React + TypeScript; public landing page only)
+Browser (React + TypeScript; Supabase Auth and authenticated workspace)
     | REST / CORS
 FastAPI modular monolith
     +-- API validation and schemas
@@ -23,7 +23,7 @@ FastAPI modular monolith
     +-- application services
     +-- SQLAlchemy domain models
     |
-PostgreSQL (local Compose; target production database not configured)
+PostgreSQL (verified Supabase development database; local Compose also supported)
 ```
 
 Business rules live primarily in `backend/app/services/`; API handlers apply
@@ -33,10 +33,11 @@ Supabase/PostgREST row-level security.
 
 ## Identity and authorization
 
-Supabase Auth is the configured design, but a project URL and live keys must be
-provided before protected API operations work. The verifier obtains keys from
-the project's JWKS endpoint and validates signature, issuer, audience,
-expiration, subject UUID, and an explicit ES256/RS256 allowlist. Membership roles
+The frontend uses Supabase Auth and the backend obtains signing keys from the
+configured project's JWKS endpoint. The verifier validates signature, issuer,
+audience, expiration, subject UUID, and an explicit ES256/RS256 allowlist.
+Automated tests cover token validation, but end-to-end sign-in, live JWKS
+rotation, and account/session lifecycle have not been verified. Membership roles
 are read from application tables, not client-controlled user metadata.
 
 Organization membership and election-manager assignment are checked for each
@@ -65,10 +66,11 @@ not been added.
 1. Keep a modular monolith; do not introduce service infrastructure without
    measured need.
 2. Store times as UTC instants and retain IANA timezone identifiers for display.
-3. Use database constraints and transactions for election invariants; current
-   concurrency guarantees still require PostgreSQL validation.
+3. Use database constraints and transactions for election invariants; isolated
+   PostgreSQL concurrency cases run in CI, while load and production validation
+   remain outstanding.
 4. Freeze candidates and eligibility at election opening.
 5. Keep live turnout aggregate-only and gate candidate totals until publication.
 6. Do not represent identity-separated ballot storage as cryptographic anonymity.
-7. Treat Supabase credentials, PostgreSQL integration, operational recovery, and
-   independent security review as release blockers.
+7. Treat production database controls, live provider-auth validation,
+   operational recovery, and independent security review as release blockers.

@@ -30,7 +30,7 @@ fallback credentials in production.
 - Enable automated encrypted backups and rehearse point-in-time recovery to an isolated environment.
 - Pin frontend and backend dependencies and retain lockfiles; run tests, static checks, dependency/security scans, and production builds in CI.
 - Rehearse staging release and rollback. Have independent election-security reviewers assess critical findings before real elections.
-- The GitHub Actions workflow must be at the root of this project's own repository to run; the current workspace is nested under a different Git repository.
+- The CI workflow is maintained at the root of this project's dedicated GitHub repository. Production deployment and release automation are not configured.
 
 ## Recovery
 

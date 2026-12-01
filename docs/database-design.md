@@ -1,9 +1,10 @@
 # Database design and implementation status
 
 The SQLAlchemy models and initial Alembic revision define the current domain
-schema. The migration has not yet been validated against PostgreSQL. All IDs are
-UUIDs; application timestamps are UTC; election and organization time zones use
-IANA names.
+schema. The initial migration has been applied to the verified development
+Supabase database, and Alembic reports no schema drift. All IDs are UUIDs;
+application timestamps are UTC; election and organization time zones use IANA
+names.
 
 ## Implemented tables
 
@@ -45,8 +46,10 @@ anonymous-credential, encryption, or zero-knowledge protocol is implemented.
 - Ballot candidate/election membership is enforced with a composite foreign key.
 - The application checks roles and organization/election scope. PostgreSQL
   grants, row-level security, and a separate tally-access role are not configured.
-- The initial migration has been generated but still needs clean PostgreSQL
-  upgrade/downgrade and concurrency validation.
+- The initial migration was applied after confirming the development schema had
+  no application tables or migration history. PostgreSQL upgrade/downgrade and
+  concurrent-vote cases are covered by the isolated CI database; load testing
+  remains outstanding.
 - `profiles.id` has no cross-schema FK to Supabase `auth.users`; account lifecycle
   cleanup must be handled through a reviewed application process.
 - Retention and deletion rules require jurisdictional and organizational review
@@ -55,7 +58,7 @@ anonymous-credential, encryption, or zero-knowledge protocol is implemented.
 ## Migration policy
 
 Use Alembic migrations for every schema change. Review upgrade and downgrade
-behavior and test from an empty database. Production schema changes must use
-reviewed migrations; do not edit managed production tables manually. A
+behavior and test against an isolated database. Production schema changes must
+use reviewed migrations; do not edit managed production tables manually. A
 non-reversible migration needs a documented backup/restore procedure and
 explicit release approval.

@@ -13,11 +13,15 @@
 - Ruff checks the backend.
 - Frontend workspace tests cover ballot confirmation gating, API failure
   messaging, and retry idempotency.
-- CI is configured to run backend tests/lint and frontend lint/build.
+- CI runs backend tests/lint and frontend tests/lint/build. PostgreSQL integration
+  tests use the isolated CI test database and do not target the development
+  Supabase database.
 
 ## Required before election functionality is relied upon
 
-- Run migrations against an empty PostgreSQL database and test upgrade/downgrade.
+- Keep migration upgrade/downgrade checks running against isolated PostgreSQL
+  test schemas. The initial migration has also been applied to the development
+  Supabase database after a read-only empty-schema preflight.
 - Run PostgreSQL integration checks locally only against a dedicated disposable
   database whose name ends in `_test`. The tests create and drop a uniquely named
   schema, guarded by `ALLOW_TEST_DATABASE_SCHEMA_CLEANUP=1`:

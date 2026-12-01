@@ -3,10 +3,11 @@
 A modular monolith for small institutional elections, built with React, FastAPI,
 SQLAlchemy, Alembic, and PostgreSQL.
 
-> **Not production-ready:** The app includes Supabase sign-in, role-aware browser
-> workflows, election APIs, and transactional ballot handling, but live provider
-> credentials and PostgreSQL behavior have not been verified. Do not use this
-> project for real elections or store real voter or ballot data.
+> **Not production-ready:** The development Supabase PostgreSQL connection and
+> initial schema migration have been verified. Live Supabase sign-in/JWKS
+> behavior, production controls, operational recovery, and independent security
+> review remain outstanding. Do not use this project for real elections or
+> store real voter or ballot data.
 
 ## Workspace
 
@@ -82,14 +83,17 @@ From `frontend/`:
 
 ```powershell
 npm ci
+npm test
 npm run lint
 npm run build
 ```
 
 Backend unit tests use SQLite. PostgreSQL concurrency and migration integration
-tests run only when an isolated `*_test` database and explicit cleanup opt-in are
-configured; otherwise they are skipped. Docker runtime validation requires a
-working Docker daemon.
+tests run only against an isolated `*_test` database with explicit cleanup
+opt-in; local runs are skipped without it. CI provisions a dedicated PostgreSQL
+test database. The development Supabase schema was migrated separately after a
+read-only empty-schema preflight. Docker runtime validation requires a working
+Docker daemon.
 
 ## Implementation status
 
@@ -97,8 +101,8 @@ working Docker daemon.
    local infrastructure, CI, and initial design documentation.
 2. **Identity and authorization — core implemented:** Supabase sign-in and session
    handling in the browser, plus backend JWKS JWT verification and
-   organization/election permission checks. Configure and test with a real
-   Supabase project before use.
+   organization/election permission checks. Development database connectivity is
+   verified; live sign-in/JWKS behavior and key rotation have not been exercised.
 3. **Administration — core workflows implemented:** organization provisioning,
    membership, election setup, candidates, eligible voters, lifecycle, turnout, and audit
    APIs are implemented; the authenticated workspace covers setup, lifecycle,
@@ -107,13 +111,13 @@ working Docker daemon.
 4. **Voting — core workflow implemented:** the browser supports eligibility
    checks, ballot submission, and nonrevealing receipts; the backend enforces
    election state, idempotency, and separate participation/ballot records.
-   Dedicated PostgreSQL concurrency and migration tests are configured in CI;
-   load and production-environment validation remain outstanding.
+    Dedicated PostgreSQL concurrency and migration tests run in CI; load and
+    production-environment validation remain outstanding.
 5. **Results and dashboards — core workflows implemented:** the workspace shows
    authorized turnout and published result snapshots.
-6. **Hardening — incomplete:** production identity/database configuration,
-   successful PostgreSQL integration runs, rate limiting, operational recovery,
-   and independent security review remain release blockers.
+6. **Hardening — incomplete:** production identity/database controls, rate
+   limiting, operational recovery, and independent security review remain
+   release blockers.
 7. **Optional services — not implemented:** notifications and AI are outside the
    current application.
 

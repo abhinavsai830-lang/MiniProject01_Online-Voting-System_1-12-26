@@ -5,8 +5,10 @@
 The backend is authoritative for identity, authorization, election state,
 eligibility, ballot acceptance, tallying, and publication. A hidden frontend
 button is not a security control. Supabase JWT verification and application
-authorization are implemented, but no provider is configured. PostgreSQL
-least-privilege roles and RLS are not configured or relied upon by SQLAlchemy.
+authorization are implemented. Development PostgreSQL connectivity and the
+initial schema migration are verified; end-to-end Supabase sign-in/JWKS behavior
+is not. PostgreSQL least-privilege roles and RLS are not configured or relied
+upon by SQLAlchemy.
 
 ## Role and scope matrix
 
@@ -44,6 +46,10 @@ grant a route for inspecting ballot choices.
   monitoring.
 - [x] Avoid logging request bodies, authorization headers, or ballot choices in
   the current request logger.
+- [x] Verify TLS connectivity to the development PostgreSQL pooler and apply the
+  initial Alembic schema after a read-only empty-schema preflight.
+- [x] Run PostgreSQL concurrency and migration integration cases in CI against
+  its isolated test database.
 - [ ] Configure managed secrets, backup/recovery, alerts, and an incident plan.
 - [x] Keep candidate choice out of voter-linked participation/audit records and
   vote receipts; tests assert the receipt does not reveal the choice.
