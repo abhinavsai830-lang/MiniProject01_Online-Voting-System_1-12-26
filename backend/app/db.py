@@ -7,8 +7,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import get_settings
 
 engine: Engine = create_engine(
-    get_settings().database_url,
+    get_settings().database_url.get_secret_value(),
     pool_pre_ping=True,
+    pool_size=5,
+    max_overflow=0,
+    pool_timeout=30,
+    connect_args={"connect_timeout": 10},
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 

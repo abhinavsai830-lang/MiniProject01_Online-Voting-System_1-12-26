@@ -2,16 +2,22 @@
 
 ## Local development
 
-Copy `.env.example` to `.env` and set the local PostgreSQL password consistently
-in `DATABASE_URL` and `POSTGRES_PASSWORD`. Set `SUPABASE_URL` and
-`VITE_SUPABASE_URL` to the same Supabase project and configure
-`VITE_SUPABASE_ANON_KEY` before using protected operations. The browser anon key
-is compiled into the static frontend and is public by design; never use a
-service-role key there. Start PostgreSQL with `docker compose up -d db`, apply the
-Alembic revision from `backend/`, then run `docker compose up --build`. Start the
-Vite frontend separately from `frontend/` when hot reload is needed. The database
-volume persists local data. Do not use this Compose configuration or fallback
-credentials in production.
+Copy `.env.example` to the project-root `.env` and set `DATABASE_URL`,
+`SUPABASE_URL`, and `SUPABASE_AUDIENCE`. For Supabase Session Pooler, use a
+psycopg 3 URL with TLS; reserved password characters must be URL-encoded. The
+backend normalizes a standard PostgreSQL URL to psycopg 3 and requires TLS for
+Supabase hosts. Compose uses the configured `DATABASE_URL` when present and
+otherwise uses its local PostgreSQL service.
+
+For Vite hot reload, create the project-root `.env.local` (not
+`frontend/.env.local`) and set `VITE_SUPABASE_URL`,
+`VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_API_BASE_URL`. Compose builds take
+these `VITE_` values from the project-root `.env`. The publishable key is public
+and compiled into the static frontend; a legacy anon key is supported
+temporarily. Never use a secret or service-role key in the browser. Review the
+database target before starting the API or applying an Alembic migration. The
+database volume persists local data. Do not use this Compose configuration or
+fallback credentials in production.
 
 ## Production requirements (not yet implemented/configured)
 

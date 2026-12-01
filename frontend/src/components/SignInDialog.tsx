@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, LockKeyhole, X } from 'lucide-react'
 import { getApiErrorMessage } from '../services/api'
-import { supabase } from '../services/auth'
+import { supabase, supabaseConfigurationError } from '../services/auth'
 
 interface SignInDialogProps {
   onClose: () => void
@@ -91,8 +91,7 @@ function SignInDialog({ onClose }: SignInDialogProps) {
           </form>
         ) : (
           <p className="configuration-note" role="status">
-            Authentication is not configured. Set <code>VITE_SUPABASE_URL</code> and
-            <code> VITE_SUPABASE_ANON_KEY</code> in the frontend environment, then rebuild.
+            {supabaseConfigurationError ?? 'Supabase authentication is unavailable.'}
           </p>
         )}
       </section>

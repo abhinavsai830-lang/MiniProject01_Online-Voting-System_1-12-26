@@ -14,18 +14,31 @@ SQLAlchemy, Alembic, and PostgreSQL.
 - `backend/` — FastAPI API, SQLAlchemy domain models, and Alembic migration.
 - `docs/` — architecture, privacy boundaries, threat model, deployment, and testing.
 - `docker-compose.yml` — local PostgreSQL, API, and production-built frontend.
-- `.env.example` — local configuration template; replace the Supabase project URL.
+- `.env.example` — safe configuration template for backend, Compose, and frontend build settings.
 
 ## Run locally
 
 Prerequisites: Node.js 20.19+ or 22.12+, Python 3.11+, and Docker Desktop with
 Docker Compose.
 
-1. Copy `.env.example` to `.env`. Set `SUPABASE_URL` and `VITE_SUPABASE_URL` to
-   your Supabase project URL, and set `VITE_SUPABASE_ANON_KEY` to its public anon
-   key. Set the same URL for the backend and browser. The anon key is public;
-   never put a Supabase service-role key in the frontend or commit secrets.
-2. Install backend dependencies in a virtual environment:
+1. Copy `.env.example` to the project-root `.env` and configure `DATABASE_URL`,
+   `SUPABASE_URL`, and `SUPABASE_AUDIENCE`. For Supabase Session Pooler, use the
+   supplied connection details with the `postgresql+psycopg://` scheme and
+   `sslmode=require`; URL-encode reserved characters in the database password.
+   A plain `postgresql://` URI is normalized to psycopg 3. The backend requires
+   TLS for Supabase hosts, uses a five-connection-per-process pool, and has
+   connection and pool-acquisition timeouts.
+2. For Vite development, create the project-root `.env.local` (not
+   `frontend/.env.local`) and set `VITE_SUPABASE_URL`,
+   `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_API_BASE_URL`. Set the Supabase URL
+   to the same project in both files. The frontend prefers a Supabase
+   publishable key; `VITE_SUPABASE_ANON_KEY` remains a temporary legacy fallback.
+   Service-role and secret keys are rejected as browser credentials. For Docker
+   Compose builds, set the frontend `VITE_` values in the root `.env`, which
+   Compose passes as build arguments.
+   No Supabase connection is attempted until the API is started; review the
+   database target before starting it or applying a migration.
+3. Install backend dependencies in a virtual environment:
 
    ```powershell
    python -m venv .venv
@@ -33,7 +46,7 @@ Docker Compose.
    pip install -e "backend[dev]"
    ```
 
-3. Start the local database, then apply the schema migration:
+4. Start the local database, then apply the schema migration:
 
    ```powershell
    docker compose up -d db
@@ -42,15 +55,15 @@ Docker Compose.
    Set-Location ..
    ```
 
-4. Start the API, PostgreSQL, and frontend:
+5. Start the API, PostgreSQL, and frontend:
 
    ```powershell
    docker compose up --build
    ```
 
-5. Open `http://localhost:8080`. For frontend hot reload, instead run `npm ci` and
+6. Open `http://localhost:8080`. For frontend hot reload, instead run `npm ci` and
    `npm run dev` from `frontend/`; open `http://localhost:5173`.
-6. API health and readiness are at `http://localhost:8000/health` and
+7. API health and readiness are at `http://localhost:8000/health` and
    `http://localhost:8000/ready`. OpenAPI docs are at `http://localhost:8000/docs`.
 
 The readiness endpoint checks database connectivity. Health only confirms that

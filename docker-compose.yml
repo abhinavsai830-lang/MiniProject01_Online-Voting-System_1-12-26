@@ -23,7 +23,7 @@ services:
       APP_ENV: ${APP_ENV:-development}
       APP_NAME: ${APP_NAME:-Online Voting System}
       API_V1_PREFIX: ${API_V1_PREFIX:-/api/v1}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-voting}:${POSTGRES_PASSWORD:-voting-local-only}@db:5432/${POSTGRES_DB:-online_voting}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-voting}:${POSTGRES_PASSWORD:-voting-local-only}@db:5432/${POSTGRES_DB:-online_voting}}
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_AUDIENCE: ${SUPABASE_AUDIENCE:-authenticated}
       PLATFORM_ADMIN_USER_ID: ${PLATFORM_ADMIN_USER_ID:-}
@@ -46,6 +46,7 @@ services:
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
         VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}
     ports:
       - "8080:80"
