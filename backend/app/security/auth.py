@@ -42,7 +42,7 @@ def verify_supabase_access_token(token: str, settings: Settings) -> Principal:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Authentication key service is unavailable",
         ) from exc
-    except PyJWKClientError as exc:
+    except (jwt.InvalidTokenError, PyJWKClientError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid access token",

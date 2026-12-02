@@ -1,8 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import SecretStr, field_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -20,6 +21,9 @@ class Settings(BaseSettings):
     supabase_url: str | None = None
     supabase_audience: str = "authenticated"
     platform_admin_user_id: UUID | None = None
+    redis_url: SecretStr | None = None
+    rate_limit_key_secret: SecretStr | None = None
+    trusted_hosts: str = "*"
     cors_origins: str = (
         "http://localhost:5173,http://127.0.0.1:5173,"
         "http://localhost:8080,http://127.0.0.1:8080"
@@ -58,7 +62,13 @@ class Settings(BaseSettings):
 
         return url.render_as_string(hide_password=False)
 
-    @field_validator("supabase_url", "platform_admin_user_id", mode="before")
+    @field_validator(
+        "supabase_url",
+        "platform_admin_user_id",
+        "redis_url",
+        "rate_limit_key_secret",
+        mode="before",
+    )
     @classmethod
     def normalize_empty_optional_setting(cls, value: object) -> object:
         if isinstance(value, str):
@@ -68,6 +78,90 @@ class Settings(BaseSettings):
     @property
     def allowed_origins(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def allowed_hosts(self) -> list[str]:
+        return [host.strip() for host in self.trusted_hosts.split(",") if host.strip()]
+
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> "Settings":
+        if self.redis_url and (
+            self.rate_limit_key_secret is None
+            or len(self.rate_limit_key_secret.get_secret_value()) < 32
+        ):
+            raise ValueError("REDIS_URL requires a RATE_LIMIT_KEY_SECRET of at least 32 characters")
+
+        if self.app_env.casefold() != "production":
+            return self
+
+        supabase_url = urlsplit(self.supabase_url or "")
+        if (
+            supabase_url.scheme != "https"
+            or not supabase_url.hostname
+            or supabase_url.username
+            or supabase_url.password
+            or supabase_url.path not in {"", "/"}
+            or supabase_url.query
+            or supabase_url.fragment
+        ):
+            raise ValueError("Production requires an HTTPS SUPABASE_URL")
+        if not self.allowed_origins or any(
+            not self._is_secure_origin(origin) for origin in self.allowed_origins
+        ):
+            raise ValueError("Production requires explicit HTTPS CORS_ORIGINS")
+        if not self.allowed_hosts or any(
+            not self._is_valid_trusted_host(host) for host in self.allowed_hosts
+        ):
+            raise ValueError("Production requires explicit TRUSTED_HOSTS")
+        if self.redis_url is None:
+            raise ValueError("Production requires REDIS_URL for distributed rate limiting")
+        redis_url = urlsplit(self.redis_url.get_secret_value())
+        if redis_url.scheme != "rediss" or not redis_url.hostname:
+            raise ValueError("Production REDIS_URL must use TLS")
+        if (
+            self.rate_limit_key_secret is None
+            or len(self.rate_limit_key_secret.get_secret_value()) < 32
+        ):
+            raise ValueError("Production requires a RATE_LIMIT_KEY_SECRET of at least 32 characters")
+
+        database_url = make_url(self.database_url.get_secret_value())
+        database_host = (database_url.host or "").casefold()
+        if not database_host or database_host in {"localhost", "127.0.0.1", "::1"}:
+            raise ValueError("Production DATABASE_URL must use a remote PostgreSQL host")
+        sslmode = database_url.query.get("sslmode")
+        if not isinstance(sslmode, str) or sslmode.casefold() not in {
+            "require",
+            "verify-ca",
+            "verify-full",
+        }:
+            raise ValueError("Production DATABASE_URL must require TLS")
+        return self
+
+    @staticmethod
+    def _is_secure_origin(origin: str) -> bool:
+        parsed = urlsplit(origin)
+        return (
+            parsed.scheme == "https"
+            and parsed.hostname is not None
+            and parsed.username is None
+            and parsed.password is None
+            and not parsed.path
+            and not parsed.query
+            and not parsed.fragment
+        )
+
+    @staticmethod
+    def _is_valid_trusted_host(host: str) -> bool:
+        parsed = urlsplit(f"//{host}")
+        return (
+            "*" not in host
+            and parsed.hostname is not None
+            and parsed.username is None
+            and parsed.password is None
+            and not parsed.path
+            and not parsed.query
+            and not parsed.fragment
+        )
 
     @property
     def supabase_issuer(self) -> str | None:

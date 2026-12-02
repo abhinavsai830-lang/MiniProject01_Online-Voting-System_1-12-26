@@ -10,7 +10,7 @@ from app.schemas.elections import CandidateResponse, ElectionStatus
 from app.schemas.organizations import OrganizationRole
 from app.schemas.voting import VoteReceipt, VoteRequest
 from app.security.auth import Principal, get_current_principal
-from app.services.elections import cast_ballot, to_utc, utc_now
+from app.services.elections import cast_ballot, sync_lifecycle, to_utc, utc_now
 
 router = APIRouter(tags=["voting"])
 
@@ -48,16 +48,17 @@ def get_ballot(
     election = db.get(Election, election_id)
     if election is None:
         raise HTTPException(status_code=404, detail="Election not found")
+    if sync_lifecycle(db, election, None):
+        db.commit()
+        db.refresh(election)
     _require_eligible_voter(db, election, principal)
-    if election.status not in {
-        ElectionStatus.SCHEDULED.value,
-        ElectionStatus.ACTIVE.value,
-    }:
-        raise HTTPException(status_code=409, detail="Ballot is not available")
-    if election.status == ElectionStatus.ACTIVE.value and (
-        utc_now() < to_utc(election.starts_at) or utc_now() >= to_utc(election.ends_at)
+    now = utc_now()
+    if (
+        election.status != ElectionStatus.ACTIVE.value
+        or now < to_utc(election.starts_at)
+        or now >= to_utc(election.ends_at)
     ):
-        raise HTTPException(status_code=409, detail="Election is not accepting votes")
+        raise HTTPException(status_code=409, detail="Ballot is not available")
     candidates = db.scalars(
         select(Candidate)
         .where(

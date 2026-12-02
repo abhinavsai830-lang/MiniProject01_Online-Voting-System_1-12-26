@@ -7,6 +7,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError
 
 from app.core.config import Settings
@@ -24,7 +25,7 @@ def settings():
     return Settings(supabase_url="https://project.supabase.co")
 
 
-def make_token(key, **overrides):
+def make_token(key, *, kid="test-key", **overrides):
     claims = {
         "iss": "https://project.supabase.co/auth/v1",
         "aud": "authenticated",
@@ -33,7 +34,7 @@ def make_token(key, **overrides):
         "email": "voter@example.test",
     }
     claims.update(overrides)
-    return jwt.encode(claims, key, algorithm="RS256", headers={"kid": "test-key"})
+    return jwt.encode(claims, key, algorithm="RS256", headers={"kid": kid})
 
 
 def install_signing_key(monkeypatch, key):
@@ -83,6 +84,14 @@ def test_rejects_invalid_signature(monkeypatch, signing_key, settings):
     assert error.value.status_code == 401
 
 
+def test_rejects_malformed_access_token(settings):
+    with pytest.raises(HTTPException) as error:
+        auth.verify_supabase_access_token("not-a-jwt", settings)
+
+    assert error.value.status_code == 401
+    assert error.value.headers == {"WWW-Authenticate": "Bearer"}
+
+
 def test_rejects_unsupported_algorithm(monkeypatch, signing_key, settings):
     install_signing_key(monkeypatch, signing_key)
     token = jwt.encode(
@@ -101,6 +110,41 @@ def test_rejects_unsupported_algorithm(monkeypatch, signing_key, settings):
         auth.verify_supabase_access_token(token, settings)
 
     assert error.value.status_code == 401
+
+
+def test_refreshes_jwks_when_signing_key_rotates(monkeypatch, settings):
+    old_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    rotated_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    def as_jwk(key, kid):
+        jwk = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
+        jwk.update({"kid": kid, "use": "sig", "alg": "RS256"})
+        return jwk
+
+    jwks_url = settings.supabase_jwks_url
+    assert jwks_url is not None
+    client = PyJWKClient(jwks_url)
+    responses = iter(
+        [
+            {"keys": [as_jwk(old_key, "old-key")]},
+            {"keys": [as_jwk(rotated_key, "rotated-key")]},
+        ]
+    )
+    fetch_count = 0
+
+    def fetch_data():
+        nonlocal fetch_count
+        fetch_count += 1
+        return next(responses)
+
+    monkeypatch.setattr(client, "fetch_data", fetch_data)
+    monkeypatch.setattr(auth, "get_jwks_client", lambda _url: client)
+    token = make_token(rotated_key, kid="rotated-key")
+
+    principal = auth.verify_supabase_access_token(token, settings)
+
+    assert principal.email == "voter@example.test"
+    assert fetch_count == 2
 
 
 def test_reports_missing_auth_provider_configuration():
@@ -124,6 +168,23 @@ def test_reports_jwks_service_unavailable(monkeypatch, settings):
 
 def test_protected_profile_route_requires_authentication():
     response = TestClient(app).get("/api/v1/users/me")
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("get", "/api/v1/users/me"),
+        ("get", "/api/v1/organizations"),
+        ("patch", "/api/v1/organizations/00000000-0000-0000-0000-000000000001"),
+        ("get", "/api/v1/elections/00000000-0000-0000-0000-000000000001"),
+        ("post", "/api/v1/elections/00000000-0000-0000-0000-000000000001/votes"),
+    ],
+)
+def test_protected_http_routes_reject_missing_bearer_token(method, path):
+    response = getattr(TestClient(app), method)(path)
 
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"

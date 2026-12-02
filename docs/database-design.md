@@ -1,10 +1,12 @@
 # Database design and implementation status
 
-The SQLAlchemy models and initial Alembic revision define the current domain
-schema. The initial migration has been applied to the verified development
-Supabase database, and Alembic reports no schema drift. All IDs are UUIDs;
-application timestamps are UTC; election and organization time zones use IANA
-names.
+The SQLAlchemy models and Alembic revisions define the current domain schema.
+All revisions through Alembic head `20261202_03` have been applied to the
+verified development Supabase database after a read-only empty-schema preflight.
+The notification RLS policy and Realtime publication membership are present in
+the database catalog; authenticated isolation and delivery still need a live
+smoke test. All IDs are UUIDs; application timestamps are UTC; election and
+organization time zones use IANA names.
 
 ## Implemented tables
 
@@ -21,9 +23,16 @@ names.
 | `ballots` | FK to election and candidate; no voter ID or participation FK; unique candidate/election relationship. |
 | `idempotency_records` | Scoped SHA-256 digest of the supplied idempotency key and a receipt reference; no request payload or candidate choice is stored. |
 | `election_results` | FK to election; versioned JSON snapshot, unique `(election_id, version)`. |
-| `audit_events` | Optional organization/actor; event metadata excludes ballot choice. Append-only behavior is not yet enforced by database grants. |
+| `audit_events` | Optional organization/actor; event metadata excludes ballot choice. Revision `20261202_01` adds a history index and PostgreSQL triggers rejecting row updates, deletes, and truncation; applied to the development database. |
+| `notifications` | Recipient-scoped persistent in-app notice with organization/election context, event type, creation time, and nullable read time; added by revision `20261202_02`. Revision `20261202_03` conditionally enables Supabase Auth RLS and adds the table to `supabase_realtime` when the Supabase auth function, role, and publication exist; applied to development, with runtime isolation/delivery smoke tests outstanding. |
 
-Notification, AI-document, and security-event tables are not implemented.
+Direct SQLAlchemy connections do not inherit Supabase Auth RLS. API access to
+notifications remains recipient-scoped in FastAPI; the RLS policy is for
+browser Realtime reads authenticated as the notification recipient.
+
+AI-document and security-event tables are not implemented.
+CSV imports use existing profiles and `election_voters`; they do not create
+accounts or persist uploaded files.
 
 ## Ballot storage boundary
 
@@ -46,10 +55,19 @@ anonymous-credential, encryption, or zero-knowledge protocol is implemented.
 - Ballot candidate/election membership is enforced with a composite foreign key.
 - The application checks roles and organization/election scope. PostgreSQL
   grants, row-level security, and a separate tally-access role are not configured.
+- The audit API exposes organization-scoped history only to organization
+  administrators and auditors. The append-only trigger prevents ordinary
+  `UPDATE` and `DELETE` statements, but a database owner/superuser can disable
+  triggers; export/backup integrity and privileged-access controls remain
+  operational responsibilities.
 - The initial migration was applied after confirming the development schema had
-  no application tables or migration history. PostgreSQL upgrade/downgrade and
+  no application tables or migration history. All revisions through
+  `20261202_03` are now applied there. PostgreSQL upgrade/downgrade and
   concurrent-vote cases are covered by the isolated CI database; load testing
   remains outstanding.
+- The audit-immutability revision is applied to development and covered by the
+  isolated PostgreSQL migration test; production rollout remains a separate
+  reviewed release step.
 - `profiles.id` has no cross-schema FK to Supabase `auth.users`; account lifecycle
   cleanup must be handled through a reviewed application process.
 - Retention and deletion rules require jurisdictional and organizational review

@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.exc import ArgumentError
 
 from app.models.base import Base
 
@@ -21,12 +22,21 @@ class PostgreSQLTestSchema:
 def postgres_test_schema() -> Iterator[PostgreSQLTestSchema]:
     raw_url = os.getenv("TEST_DATABASE_URL")
     if not raw_url or os.getenv("ALLOW_TEST_DATABASE_SCHEMA_CLEANUP") != "1":
-        pytest.skip(
-            "Set TEST_DATABASE_URL and ALLOW_TEST_DATABASE_SCHEMA_CLEANUP=1 "
-            "to run PostgreSQL integration tests"
+        message = (
+            "PostgreSQL integration tests require TEST_DATABASE_URL and "
+            "ALLOW_TEST_DATABASE_SCHEMA_CLEANUP=1"
         )
+        if os.getenv("CI", "").casefold() == "true":
+            pytest.fail(message, pytrace=False)
+        pytest.skip(message)
 
-    url = make_url(raw_url)
+    try:
+        url = make_url(raw_url)
+    except ArgumentError:
+        pytest.fail(
+            "TEST_DATABASE_URL must be a valid PostgreSQL URL; its value is not displayed",
+            pytrace=False,
+        )
     if url.drivername != "postgresql+psycopg" or not (url.database or "").endswith("_test"):
         pytest.fail("TEST_DATABASE_URL must use psycopg and target a database ending in _test")
 

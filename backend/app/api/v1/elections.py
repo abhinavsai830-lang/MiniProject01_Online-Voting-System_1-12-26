@@ -2,12 +2,13 @@ from datetime import UTC
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.entities import (
     AuditEvent,
+    Ballot,
     Candidate,
     Election,
     ElectionManager,
@@ -15,6 +16,7 @@ from app.models.entities import (
     ElectionVoter,
     OrganizationMembership,
     Profile,
+    UserNotification,
     VoterParticipation,
 )
 from app.schemas.elections import (
@@ -26,15 +28,17 @@ from app.schemas.elections import (
     ElectionResponse,
     ElectionStatus,
     ElectionUpdate,
+    ElectionVoterResponse,
 )
 from app.schemas.organizations import OrganizationRole
+from app.schemas.voter_import import VoterImportPreview, VoterImportResult
 from app.schemas.voting import (
     EligibilityResponse,
     ResultSnapshot,
     TurnoutResponse,
 )
 from app.security.auth import Principal, get_current_principal
-from app.services.audit import record_event
+from app.services.audit import record_event, sanitize_metadata
 from app.services.authorization import (
     ensure_profile,
     get_election,
@@ -45,13 +49,42 @@ from app.services.authorization import (
 )
 from app.services.elections import (
     ensure_configurable,
+    lock_election,
     publish_results,
     sync_lifecycle,
     to_utc,
     utc_now,
 )
+from app.services.notifications import notify_election_voters, notify_user
+from app.services.voter_import import import_voters_from_csv, inspect_voter_csv
 
 router = APIRouter(tags=["elections"])
+MAX_VOTER_CSV_BYTES = 1_048_576
+
+
+async def read_voter_csv(request: Request) -> str:
+    content_type = request.headers.get("content-type", "").split(";", maxsplit=1)[0].strip()
+    if content_type.casefold() != "text/csv":
+        raise HTTPException(status_code=415, detail="Upload a UTF-8 CSV file")
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_VOTER_CSV_BYTES:
+                raise HTTPException(status_code=413, detail="CSV exceeds the 1 MiB upload limit")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length header") from exc
+
+    chunks: list[bytes] = []
+    total_bytes = 0
+    async for chunk in request.stream():
+        total_bytes += len(chunk)
+        if total_bytes > MAX_VOTER_CSV_BYTES:
+            raise HTTPException(status_code=413, detail="CSV exceeds the 1 MiB upload limit")
+        chunks.append(chunk)
+    try:
+        return b"".join(chunks).decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=422, detail="CSV must use UTF-8 encoding") from exc
 
 
 @router.post(
@@ -173,7 +206,7 @@ def update_election(
     principal: Principal = Depends(get_current_principal),
     db: Session = Depends(get_db),
 ) -> ElectionResponse:
-    election = get_election(db, election_id)
+    election = lock_election(db, election_id)
     require_election_manager(db, election, principal)
     ensure_configurable(election)
     updates = payload.model_dump(exclude_unset=True)
@@ -214,7 +247,7 @@ def schedule_election(
     principal: Principal = Depends(get_current_principal),
     db: Session = Depends(get_db),
 ) -> ElectionResponse:
-    election = get_election(db, election_id)
+    election = lock_election(db, election_id)
     require_election_manager(db, election, principal)
     if election.status != ElectionStatus.DRAFT.value:
         raise HTTPException(status_code=409, detail="Only draft elections can be scheduled")
@@ -246,6 +279,13 @@ def schedule_election(
         resource_id=election.id,
         request_id=getattr(request.state, "request_id", None),
     )
+    notify_election_voters(
+        db,
+        election=election,
+        event_type="election.scheduled",
+        title="Election scheduled",
+        body=f"{election.title} has been scheduled.",
+    )
     db.commit()
     db.refresh(election)
     return ElectionResponse.model_validate(election)
@@ -258,12 +298,14 @@ def close_election(
     principal: Principal = Depends(get_current_principal),
     db: Session = Depends(get_db),
 ) -> ElectionResponse:
-    election = get_election(db, election_id)
+    election = lock_election(db, election_id)
     require_election_manager(db, election, principal)
-    if sync_lifecycle(db, election, getattr(request.state, "request_id", None)):
-        db.commit()
-        db.refresh(election)
+    lifecycle_changed = sync_lifecycle(
+        db, election, getattr(request.state, "request_id", None)
+    )
     if election.status != ElectionStatus.ACTIVE.value:
+        if lifecycle_changed:
+            db.commit()
         raise HTTPException(status_code=409, detail="Only active elections can be closed")
     election.status = ElectionStatus.CLOSED.value
     record_event(
@@ -275,6 +317,13 @@ def close_election(
         resource_id=election.id,
         request_id=getattr(request.state, "request_id", None),
         metadata={"early": utc_now() < to_utc(election.ends_at)},
+    )
+    notify_election_voters(
+        db,
+        election=election,
+        event_type="election.closed",
+        title="Voting has closed",
+        body=f"Voting has closed for {election.title}.",
     )
     db.commit()
     db.refresh(election)
@@ -288,7 +337,7 @@ def cancel_election(
     principal: Principal = Depends(get_current_principal),
     db: Session = Depends(get_db),
 ) -> ElectionResponse:
-    election = get_election(db, election_id)
+    election = lock_election(db, election_id)
     require_election_manager(db, election, principal)
     if election.status not in {ElectionStatus.DRAFT.value, ElectionStatus.SCHEDULED.value}:
         raise HTTPException(status_code=409, detail="Only draft or upcoming elections can be cancelled")
@@ -309,6 +358,50 @@ def cancel_election(
     return ElectionResponse.model_validate(election)
 
 
+@router.delete("/elections/{election_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_election(
+    election_id: UUID,
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
+    db: Session = Depends(get_db),
+) -> Response:
+    election = lock_election(db, election_id)
+    require_org_admin(db, election.organization_id, principal)
+    if election.status != ElectionStatus.DRAFT.value:
+        raise HTTPException(
+            status_code=409,
+            detail="Only draft elections can be deleted; cancel upcoming elections instead",
+        )
+    has_ballots = db.scalar(
+        select(Ballot.id).where(Ballot.election_id == election_id).limit(1)
+    )
+    has_participation = db.scalar(
+        select(VoterParticipation.id).where(VoterParticipation.election_id == election_id).limit(1)
+    )
+    if has_ballots is not None or has_participation is not None:
+        raise HTTPException(status_code=409, detail="Elections with recorded ballots cannot be deleted")
+
+    organization_id = election.organization_id
+    title = election.title
+    db.execute(delete(UserNotification).where(UserNotification.election_id == election_id))
+    db.execute(delete(ElectionVoter).where(ElectionVoter.election_id == election_id))
+    db.execute(delete(Candidate).where(Candidate.election_id == election_id))
+    db.execute(delete(ElectionManager).where(ElectionManager.election_id == election_id))
+    db.delete(election)
+    record_event(
+        db,
+        organization_id=organization_id,
+        actor_id=principal.user_id,
+        event_type="election.deleted",
+        resource_type="election",
+        resource_id=election_id,
+        request_id=getattr(request.state, "request_id", None),
+        metadata={"title": title},
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/elections/{election_id}/managers/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def assign_manager(
     election_id: UUID,
@@ -317,10 +410,9 @@ def assign_manager(
     principal: Principal = Depends(get_current_principal),
     db: Session = Depends(get_db),
 ) -> Response:
-    election = get_election(db, election_id)
+    election = lock_election(db, election_id)
     require_org_admin(db, election.organization_id, principal)
-    if election.status not in {ElectionStatus.DRAFT.value, ElectionStatus.SCHEDULED.value}:
-        raise HTTPException(status_code=409, detail="Election managers cannot change after opening")
+    ensure_configurable(election)
     member = db.scalar(
         select(OrganizationMembership).where(
             OrganizationMembership.organization_id == election.organization_id,
@@ -349,7 +441,7 @@ def assign_manager(
             request_id=getattr(request.state, "request_id", None),
             metadata={"manager_id": str(user_id)},
         )
-        db.commit()
+    db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -365,7 +457,7 @@ def add_candidate(
     principal: Principal = Depends(get_current_principal),
     db: Session = Depends(get_db),
 ) -> CandidateResponse:
-    election = get_election(db, election_id)
+    election = lock_election(db, election_id)
     require_election_manager(db, election, principal)
     ensure_configurable(election)
     candidate = Candidate(
@@ -394,18 +486,21 @@ def add_candidate(
 def list_candidates(
     election_id: UUID,
     request: Request,
+    include_inactive: bool = False,
     principal: Principal = Depends(get_current_principal),
     db: Session = Depends(get_db),
 ) -> list[CandidateResponse]:
     election = get_election(db, election_id)
-    require_election_reader(db, election, principal)
+    if include_inactive:
+        require_election_manager(db, election, principal)
+    else:
+        require_election_reader(db, election, principal)
     if sync_lifecycle(db, election, getattr(request.state, "request_id", None)):
         db.commit()
-    candidates = db.scalars(
-        select(Candidate)
-        .where(Candidate.election_id == election_id, Candidate.is_active.is_(True))
-        .order_by(Candidate.name, Candidate.id)
-    ).all()
+    query = select(Candidate).where(Candidate.election_id == election_id)
+    if not include_inactive:
+        query = query.where(Candidate.is_active.is_(True))
+    candidates = db.scalars(query.order_by(Candidate.name, Candidate.id)).all()
     return [CandidateResponse.model_validate(candidate) for candidate in candidates]
 
 
@@ -418,7 +513,7 @@ def update_candidate(
     principal: Principal = Depends(get_current_principal),
     db: Session = Depends(get_db),
 ) -> CandidateResponse:
-    election = get_election(db, election_id)
+    election = lock_election(db, election_id)
     require_election_manager(db, election, principal)
     ensure_configurable(election)
     candidate = db.scalar(
@@ -430,6 +525,8 @@ def update_candidate(
     if candidate is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
     updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="No candidate fields were provided")
     if "name" in updates and updates["name"] is None:
         raise HTTPException(status_code=422, detail="Candidate name cannot be null")
     for field, value in updates.items():
@@ -449,6 +546,110 @@ def update_candidate(
     return CandidateResponse.model_validate(candidate)
 
 
+@router.delete(
+    "/elections/{election_id}/candidates/{candidate_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_candidate(
+    election_id: UUID,
+    candidate_id: UUID,
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
+    db: Session = Depends(get_db),
+) -> Response:
+    election = lock_election(db, election_id)
+    require_election_manager(db, election, principal)
+    ensure_configurable(election)
+    candidate = db.scalar(
+        select(Candidate).where(
+            Candidate.id == candidate_id,
+            Candidate.election_id == election_id,
+        )
+    )
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    has_ballots = db.scalar(
+        select(Ballot.id)
+        .where(Ballot.election_id == election_id, Ballot.candidate_id == candidate_id)
+        .limit(1)
+    )
+    if has_ballots is not None:
+        raise HTTPException(status_code=409, detail="Candidates with recorded ballots cannot be deleted")
+    db.delete(candidate)
+    record_event(
+        db,
+        organization_id=election.organization_id,
+        actor_id=principal.user_id,
+        event_type="candidate.deleted",
+        resource_type="candidate",
+        resource_id=candidate_id,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/elections/{election_id}/voters", response_model=list[ElectionVoterResponse])
+def list_eligible_voters(
+    election_id: UUID,
+    principal: Principal = Depends(get_current_principal),
+    db: Session = Depends(get_db),
+) -> list[ElectionVoterResponse]:
+    election = get_election(db, election_id)
+    membership = require_election_reader(db, election, principal)
+    if membership.role == OrganizationRole.ELECTION_MANAGER.value:
+        require_election_manager(db, election, principal)
+    if membership.role not in {
+        OrganizationRole.ORG_ADMIN.value,
+        OrganizationRole.ELECTION_MANAGER.value,
+        OrganizationRole.AUDITOR.value,
+    }:
+        raise HTTPException(status_code=403, detail="Voter eligibility directory access required")
+    rows = db.execute(
+        select(ElectionVoter, Profile)
+        .outerjoin(Profile, Profile.id == ElectionVoter.voter_id)
+        .where(
+            ElectionVoter.election_id == election_id,
+            ElectionVoter.is_eligible.is_(True),
+        )
+        .order_by(Profile.email, ElectionVoter.voter_id)
+    ).all()
+    return [
+        ElectionVoterResponse(
+            voter_id=voter.voter_id,
+            email=profile.email if profile is not None else None,
+            display_name=profile.display_name if profile is not None else None,
+            is_eligible=voter.is_eligible,
+        )
+        for voter, profile in rows
+    ]
+
+
+@router.post(
+    "/elections/{election_id}/voters/import",
+    response_model=VoterImportResult,
+)
+async def import_voters(
+    election_id: UUID,
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
+    db: Session = Depends(get_db),
+) -> VoterImportResult:
+    election = get_election(db, election_id)
+    require_election_manager(db, election, principal)
+    contents = await read_voter_csv(request)
+    election = lock_election(db, election_id)
+    require_election_manager(db, election, principal)
+    ensure_configurable(election)
+    return import_voters_from_csv(
+        db,
+        election=election,
+        actor_id=principal.user_id,
+        request_id=getattr(request.state, "request_id", None),
+        contents=contents,
+    )
+
+
 @router.post(
     "/elections/{election_id}/voters/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -460,7 +661,7 @@ def assign_voter(
     principal: Principal = Depends(get_current_principal),
     db: Session = Depends(get_db),
 ) -> Response:
-    election = get_election(db, election_id)
+    election = lock_election(db, election_id)
     require_election_manager(db, election, principal)
     ensure_configurable(election)
     membership = db.scalar(
@@ -484,6 +685,14 @@ def assign_voter(
     )
     if eligibility is None:
         db.add(ElectionVoter(election_id=election_id, voter_id=user_id, is_eligible=True))
+        notify_user(
+            db,
+            recipient_id=user_id,
+            election=election,
+            event_type="voter.eligibility_assigned",
+            title="You are eligible to vote",
+            body=f"You have been assigned to vote in {election.title}.",
+        )
         record_event(
             db,
             organization_id=election.organization_id,
@@ -494,9 +703,16 @@ def assign_voter(
             request_id=getattr(request.state, "request_id", None),
             metadata={"voter_id": str(user_id)},
         )
-        db.commit()
     elif not eligibility.is_eligible:
         eligibility.is_eligible = True
+        notify_user(
+            db,
+            recipient_id=user_id,
+            election=election,
+            event_type="voter.eligibility_assigned",
+            title="You are eligible to vote",
+            body=f"You have been assigned to vote in {election.title}.",
+        )
         record_event(
             db,
             organization_id=election.organization_id,
@@ -507,7 +723,7 @@ def assign_voter(
             request_id=getattr(request.state, "request_id", None),
             metadata={"voter_id": str(user_id)},
         )
-        db.commit()
+    db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -522,7 +738,7 @@ def remove_voter(
     principal: Principal = Depends(get_current_principal),
     db: Session = Depends(get_db),
 ) -> Response:
-    election = get_election(db, election_id)
+    election = lock_election(db, election_id)
     require_election_manager(db, election, principal)
     ensure_configurable(election)
     eligibility = db.scalar(
@@ -535,6 +751,14 @@ def remove_voter(
     if eligibility is None:
         raise HTTPException(status_code=404, detail="Eligible voter not found")
     eligibility.is_eligible = False
+    notify_user(
+        db,
+        recipient_id=user_id,
+        election=election,
+        event_type="voter.eligibility_revoked",
+        title="Election eligibility updated",
+        body=f"Your eligibility for {election.title} has changed.",
+    )
     record_event(
         db,
         organization_id=election.organization_id,
@@ -547,6 +771,26 @@ def remove_voter(
     )
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/elections/{election_id}/voters/import/preview",
+    response_model=VoterImportPreview,
+)
+async def preview_voter_import(
+    election_id: UUID,
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
+    db: Session = Depends(get_db),
+) -> VoterImportPreview:
+    election = get_election(db, election_id)
+    require_election_manager(db, election, principal)
+    contents = await read_voter_csv(request)
+    election = lock_election(db, election_id)
+    require_election_manager(db, election, principal)
+    ensure_configurable(election)
+    preview, _, _ = inspect_voter_csv(db, election=election, contents=contents)
+    return preview
 
 
 @router.get("/elections/{election_id}/eligibility", response_model=EligibilityResponse)
@@ -699,7 +943,7 @@ def get_election_audit(
             "resource_type": event.resource_type,
             "resource_id": event.resource_id,
             "created_at": event.created_at,
-            "metadata": event.event_data,
+            "metadata": sanitize_metadata(event.event_data),
         }
         for event in events
     ]

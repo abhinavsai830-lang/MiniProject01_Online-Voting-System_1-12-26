@@ -30,6 +30,96 @@ export interface Organization {
   role: OrganizationRole
 }
 
+export interface OrganizationDetails {
+  id: string
+  name: string
+  timezone: string
+  is_active: boolean
+}
+
+export interface OrganizationMembership {
+  id: string
+  organization_id: string
+  user_id: string
+  role: OrganizationRole
+  is_active: boolean
+  email?: string | null
+  display_name?: string | null
+}
+
+export interface ElectionVoter {
+  voter_id: string
+  email: string | null
+  display_name: string | null
+  is_eligible: boolean
+}
+
+export interface AuditEvent {
+  id: string
+  actor_id: string | null
+  event_type: string
+  resource_type: string
+  resource_id: string | null
+  created_at: string
+  metadata: Record<string, unknown>
+}
+
+export interface AuditEventPage {
+  items: AuditEvent[]
+  total: number
+  limit: number
+  offset: number
+  has_more: boolean
+}
+
+export interface AuditFilters {
+  start_at?: string
+  end_at?: string
+  event_type?: string
+  actor_id?: string
+  election_id?: string
+}
+
+export interface VoterImportRow {
+  row_number: number
+  email: string | null
+  status: 'ready' | 'already_assigned' | 'invalid'
+  message: string | null
+}
+
+export interface VoterImportPreview {
+  rows: VoterImportRow[]
+  ready_count: number
+  already_assigned_count: number
+  invalid_count: number
+}
+
+export interface VoterImportResult {
+  imported_count: number
+  reactivated_count: number
+  already_assigned_count: number
+}
+
+export interface UserNotification {
+  id: string
+  organization_id: string
+  election_id: string
+  event_type: string
+  title: string
+  body: string
+  created_at: string
+  read_at: string | null
+}
+
+export interface NotificationPage {
+  items: UserNotification[]
+  total: number
+  unread_count: number
+  limit: number
+  offset: number
+  has_more: boolean
+}
+
 export interface Election {
   id: string
   organization_id: string
@@ -40,6 +130,22 @@ export interface Election {
   starts_at: string
   ends_at: string
   status: ElectionStatus
+}
+
+export interface ElectionUpdatePayload {
+  title: string
+  description: string | null
+  instructions: string | null
+  timezone: string
+  starts_at: string
+  ends_at: string
+}
+
+export interface CandidateUpdatePayload {
+  name: string
+  biography: string | null
+  affiliation: string | null
+  is_active: boolean
 }
 
 export interface ElectionAccess {
@@ -107,9 +213,14 @@ export function setAccessToken(token: string | null) {
 }
 
 export function getApiErrorMessage(error: unknown): string {
-  if (axios.isAxiosError<{ detail?: string | Array<{ msg?: string }> }>(error)) {
+  if (axios.isAxiosError<{
+    detail?: string | Array<{ msg?: string }> | { message?: string }
+  }>(error)) {
     const detail = error.response?.data?.detail
     if (typeof detail === 'string') return detail
+    if (detail && !Array.isArray(detail) && typeof detail.message === 'string') {
+      return detail.message
+    }
     if (Array.isArray(detail)) {
       const messages = detail.map((item) => item.msg).filter(Boolean)
       if (messages.length > 0) return messages.join('; ')
@@ -129,13 +240,70 @@ export async function getProfile(): Promise<Profile> {
   return data
 }
 
+export async function updateProfile(displayName: string | null): Promise<Profile> {
+  const { data } = await api.patch<Profile>('/api/v1/users/me', {
+    display_name: displayName,
+  })
+  return data
+}
+
+export async function getMyNotifications(
+  limit = 10,
+  offset = 0,
+): Promise<NotificationPage> {
+  const { data } = await api.get<NotificationPage>('/api/v1/users/me/notifications', {
+    params: { limit, offset },
+  })
+  return data
+}
+
+export async function markNotificationRead(notificationId: string): Promise<UserNotification> {
+  const { data } = await api.post<UserNotification>(
+    `/api/v1/users/me/notifications/${notificationId}/read`,
+  )
+  return data
+}
+
 export async function getMyOrganizations(): Promise<Organization[]> {
   const { data } = await api.get<Organization[]>('/api/v1/users/me/organizations')
   return data
 }
 
-export async function createOrganization(payload: { name: string; timezone: string }) {
-  const { data } = await api.post<Organization>('/api/v1/organizations', payload)
+export async function createOrganization(
+  payload: { name: string; timezone: string },
+): Promise<OrganizationDetails> {
+  const { data } = await api.post<OrganizationDetails>('/api/v1/organizations', payload)
+  return data
+}
+
+export async function updateOrganization(
+  organizationId: string,
+  payload: { name: string; timezone: string },
+): Promise<OrganizationDetails> {
+  const { data } = await api.patch<OrganizationDetails>(
+    `/api/v1/organizations/${organizationId}`,
+    payload,
+  )
+  return data
+}
+
+export async function getOrganizationMembers(
+  organizationId: string,
+): Promise<OrganizationMembership[]> {
+  const { data } = await api.get<OrganizationMembership[]>(
+    `/api/v1/organizations/${organizationId}/members`,
+  )
+  return data
+}
+
+export async function getOrganizationAudit(
+  organizationId: string,
+  filters: AuditFilters & { limit: number; offset: number },
+): Promise<AuditEventPage> {
+  const { data } = await api.get<AuditEventPage>(
+    `/api/v1/organizations/${organizationId}/audit`,
+    { params: filters },
+  )
   return data
 }
 
@@ -157,6 +325,18 @@ export async function createElection(
   return data
 }
 
+export async function updateElection(
+  electionId: string,
+  payload: Partial<ElectionUpdatePayload>,
+): Promise<Election> {
+  const { data } = await api.patch<Election>(`/api/v1/elections/${electionId}`, payload)
+  return data
+}
+
+export async function deleteElection(electionId: string): Promise<void> {
+  await api.delete(`/api/v1/elections/${electionId}`)
+}
+
 export async function getElections(organizationId: string): Promise<Election[]> {
   const { data } = await api.get<Election[]>(
     `/api/v1/organizations/${organizationId}/elections`,
@@ -169,35 +349,109 @@ export async function getElectionAccess(electionId: string): Promise<ElectionAcc
   return data
 }
 
-export async function addCandidate(electionId: string, name: string) {
+export async function addCandidate(
+  electionId: string,
+  name: string,
+  details?: { affiliation?: string | null; biography?: string | null },
+) {
   const { data } = await api.post<Candidate>(`/api/v1/elections/${electionId}/candidates`, {
     name,
+    ...(details?.affiliation ? { affiliation: details.affiliation } : {}),
+    ...(details?.biography ? { biography: details.biography } : {}),
   })
   return data
 }
 
-export async function getCandidates(electionId: string): Promise<Candidate[]> {
-  const { data } = await api.get<Candidate[]>(`/api/v1/elections/${electionId}/candidates`)
+export async function getCandidates(
+  electionId: string,
+  includeInactive = false,
+): Promise<Candidate[]> {
+  const { data } = await api.get<Candidate[]>(`/api/v1/elections/${electionId}/candidates`, {
+    params: includeInactive ? { include_inactive: true } : undefined,
+  })
   return data
+}
+
+export async function updateCandidate(
+  electionId: string,
+  candidateId: string,
+  payload: CandidateUpdatePayload,
+): Promise<Candidate> {
+  const { data } = await api.patch<Candidate>(
+    `/api/v1/elections/${electionId}/candidates/${candidateId}`,
+    payload,
+  )
+  return data
+}
+
+export async function deleteCandidate(electionId: string, candidateId: string): Promise<void> {
+  await api.delete(`/api/v1/elections/${electionId}/candidates/${candidateId}`)
 }
 
 export async function addOrganizationMember(
   organizationId: string,
-  payload: { user_id: string; role: OrganizationRole },
-) {
-  const { data } = await api.post(
+  payload: { user_id?: string; email?: string; role: OrganizationRole },
+): Promise<OrganizationMembership> {
+  const { data } = await api.post<OrganizationMembership>(
     `/api/v1/organizations/${organizationId}/members`,
     payload,
   )
   return data
 }
 
+export async function updateOrganizationMemberRole(
+  organizationId: string,
+  userId: string,
+  role: OrganizationRole,
+): Promise<OrganizationMembership> {
+  const { data } = await api.patch<OrganizationMembership>(
+    `/api/v1/organizations/${organizationId}/members/${userId}`,
+    { role },
+  )
+  return data
+}
+
+export async function removeOrganizationMember(
+  organizationId: string,
+  userId: string,
+): Promise<void> {
+  await api.delete(`/api/v1/organizations/${organizationId}/members/${userId}`)
+}
+
 export async function assignElectionManager(electionId: string, userId: string) {
   await api.post(`/api/v1/elections/${electionId}/managers/${userId}`)
 }
 
+export async function getElectionVoters(electionId: string): Promise<ElectionVoter[]> {
+  const { data } = await api.get<ElectionVoter[]>(`/api/v1/elections/${electionId}/voters`)
+  return data
+}
+
 export async function assignVoter(electionId: string, userId: string) {
   await api.post(`/api/v1/elections/${electionId}/voters/${userId}`)
+}
+
+export async function removeVoter(electionId: string, userId: string) {
+  await api.delete(`/api/v1/elections/${electionId}/voters/${userId}`)
+}
+
+async function postVoterCsv<T>(electionId: string, action: 'preview' | 'import', file: File) {
+  if (file.size > 1_048_576) throw new Error('CSV exceeds the 1 MiB upload limit.')
+  const contents = await file.text()
+  const { data } = await api.post<T>(
+    `/api/v1/elections/${electionId}/voters/import${action === 'preview' ? '/preview' : ''}`,
+    contents,
+    { headers: { 'Content-Type': 'text/csv' } },
+  )
+  return data
+}
+
+export function previewVoterCsv(electionId: string, file: File): Promise<VoterImportPreview> {
+  return postVoterCsv<VoterImportPreview>(electionId, 'preview', file)
+}
+
+export function importVoterCsv(electionId: string, file: File): Promise<VoterImportResult> {
+  return postVoterCsv<VoterImportResult>(electionId, 'import', file)
 }
 
 export async function getEligibility(electionId: string): Promise<Eligibility> {
@@ -223,7 +477,7 @@ export async function castVote(electionId: string, candidateId: string, key: str
 
 export async function updateElectionStatus(
   electionId: string,
-  action: 'schedule' | 'close' | 'publish',
+  action: 'schedule' | 'close' | 'cancel' | 'publish',
 ) {
   if (action === 'publish') {
     const { data } = await api.post<ResultSnapshot>(

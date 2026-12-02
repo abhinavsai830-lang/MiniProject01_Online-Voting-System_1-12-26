@@ -4,10 +4,13 @@ A modular monolith for small institutional elections, built with React, FastAPI,
 SQLAlchemy, Alembic, and PostgreSQL.
 
 > **Not production-ready:** The development Supabase PostgreSQL connection and
-> initial schema migration have been verified. Live Supabase sign-in/JWKS
-> behavior, production controls, operational recovery, and independent security
-> review remain outstanding. Do not use this project for real elections or
-> store real voter or ballot data.
+> initial schema migration have been verified. A real development-account
+> registration/login flow and backend access-token verification were previously
+> exercised. Automated auth tests use mocked Supabase behavior and synthetic
+> signing keys; live JWKS key rotation, production deployment, external
+> Realtime/RLS verification, database recovery, and independent security review
+> remain unverified. Do not use this project for real elections or store real
+> voter or ballot data.
 
 ## Workspace
 
@@ -37,6 +40,15 @@ Docker Compose.
    Service-role and secret keys are rejected as browser credentials. For Docker
    Compose builds, set the frontend `VITE_` values in the root `.env`, which
    Compose passes as build arguments.
+   In the Supabase Dashboard, enable Email signups under Authentication
+   providers and configure Authentication URL settings with the local frontend
+   origin (`http://localhost:5173`) as the Site URL and an allowed redirect URL.
+   Add any other development or deployed frontend origins before using them.
+   The registration form handles projects that require email confirmation.
+   Organization creation is intentionally restricted: after the first account
+   registers, a trusted operator must set `PLATFORM_ADMIN_USER_ID` in the
+   project-root `.env` to that account's UUID shown in the empty workspace, then
+   restart the API. See [first platform administrator setup](docs/deployment.md#first-platform-administrator).
    No Supabase connection is attempted until the API is started; review the
    database target before starting it or applying a migration.
 3. Install backend dependencies in a virtual environment:
@@ -67,8 +79,9 @@ Docker Compose.
 7. API health and readiness are at `http://localhost:8000/health` and
    `http://localhost:8000/ready`. OpenAPI docs are at `http://localhost:8000/docs`.
 
-The readiness endpoint checks database connectivity. Health only confirms that
-the API process responds.
+The readiness endpoint checks database connectivity and, when configured,
+Redis. Production requires shared Redis for rate limiting. Health only confirms
+that the API process responds.
 
 ## Checks
 
@@ -85,15 +98,26 @@ From `frontend/`:
 npm ci
 npm test
 npm run lint
+$env:VITE_API_BASE_URL = "https://api.example.invalid"
 npm run build
+Remove-Item Env:VITE_API_BASE_URL
 ```
 
 Backend unit tests use SQLite. PostgreSQL concurrency and migration integration
 tests run only against an isolated `*_test` database with explicit cleanup
 opt-in; local runs are skipped without it. CI provisions a dedicated PostgreSQL
-test database. The development Supabase schema was migrated separately after a
-read-only empty-schema preflight. Docker runtime validation requires a working
-Docker daemon.
+test database. Scheduled-election lifecycle state and audit events are
+synchronized lazily by API access; there is no background scheduler and no
+guarantee of a persisted transition at the exact scheduled second. Ballot
+acceptance still checks the configured UTC start and end instants. The
+development Supabase schema was migrated through Alembic head `20261202_03`
+after a read-only empty-schema preflight. Docker runtime validation requires
+a working Docker daemon.
+
+Production builds reject a missing or non-HTTPS/localhost API URL. Local
+Compose explicitly opts into a local-only target. See
+[deployment instructions](docs/deployment.md) for Vercel, Render, Redis,
+Supabase migration, Realtime, and recovery configuration.
 
 ## Implementation status
 
@@ -102,25 +126,42 @@ Docker daemon.
 2. **Identity and authorization — core implemented:** Supabase sign-in and session
    handling in the browser, plus backend JWKS JWT verification and
    organization/election permission checks. Development database connectivity is
-   verified; live sign-in/JWKS behavior and key rotation have not been exercised.
+   verified. A real development-account registration/login and token-verification
+   flow was previously exercised; automated auth tests mock Supabase and use
+   synthetic signing keys. Live JWKS key rotation has not been exercised.
 3. **Administration — core workflows implemented:** organization provisioning,
-   membership, election setup, candidates, eligible voters, lifecycle, turnout, and audit
-   APIs are implemented; the authenticated workspace covers setup, lifecycle,
-   candidates, eligible voters, turnout, and results. CSV import is not
-   implemented.
+   membership, election setup, candidates, eligible voters, lifecycle, turnout,
+   and audit APIs are implemented. The workspace includes organization-wide
+   audit filtering and pagination for administrators and auditors. The
+   append-only audit, notification, and recipient-RLS/Realtime migrations are
+   applied to the development database. Managers can preview and
+   confirm a validated CSV voter import against existing active profiles.
 4. **Voting — core workflow implemented:** the browser supports eligibility
    checks, ballot submission, and nonrevealing receipts; the backend enforces
    election state, idempotency, and separate participation/ballot records.
-    Dedicated PostgreSQL concurrency and migration tests run in CI; load and
-    production-environment validation remain outstanding.
+   CI is configured to run PostgreSQL concurrency and migration tests, but this
+   uncommitted worktree has not been validated by GitHub Actions. Load and
+   production-environment validation remain outstanding.
 5. **Results and dashboards — core workflows implemented:** the workspace shows
    authorized turnout and published result snapshots.
-6. **Hardening — incomplete:** production identity/database controls, rate
-   limiting, operational recovery, and independent security review remain
+6. **Notifications — in-app core implemented:** election scheduling/opening/
+   closing, results publication, and voter eligibility changes create private
+   in-app notifications. Users can list, paginate, and mark their own
+   notifications read. The notification migration is applied to the
+   development database; recipient isolation and Realtime delivery still need
+   an authenticated live smoke test. Email delivery is not implemented.
+7. **Hardening — partial:** production startup requires HTTPS origins/hosts,
+   TLS PostgreSQL, and shared TLS Redis; high-impact routes have distributed
+   rate limits. Supabase Auth provider limits, a least-privilege runtime
+   database role, operational recovery, and independent security review remain
    release blockers.
-7. **Optional services — not implemented:** notifications and AI are outside the
-   current application.
+8. **Optional services — partial:** recipient-scoped notification Realtime is
+   implemented and its migration is applied to the development database;
+   authenticated external RLS and live delivery have not been verified. The AI
+   assistant is not implemented.
 
 This design separates participation records from ballot rows but does **not**
 provide cryptographic anonymity. Timing, privileged access, and operational data
 may permit correlation. Read the threat model before evaluating this project.
+#   M i n i P r o j e c t 0 1 _ O n l i n e - V o t i n g - S y s t e m _ 1 - 1 2 - 2 6  
+ 

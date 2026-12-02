@@ -53,6 +53,17 @@ describe('Supabase browser configuration', () => {
     expect(createClientMock).toHaveBeenCalledWith(supabaseUrl, publishableKey)
   })
 
+  it('rejects insecure Supabase URLs in production', async () => {
+    vi.stubEnv('PROD', true)
+    vi.stubEnv('VITE_SUPABASE_URL', 'http://project-ref.supabase.co')
+    vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', publishableKey)
+    const { supabase, supabaseConfigurationError } = await loadAuthModule()
+
+    expect(supabase).toBeNull()
+    expect(supabaseConfigurationError).toMatch(/HTTPS in production/)
+    expect(createClientMock).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['the Supabase URL', '', publishableKey],
     ['both browser keys', supabaseUrl, ''],

@@ -10,6 +10,7 @@ from app.models.entities import (
     Organization,
     OrganizationMembership,
     Profile,
+    UserNotification,
     VoterParticipation,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     "Organization",
     "OrganizationMembership",
     "Profile",
+    "UserNotification",
     "VoterParticipation",
 ]

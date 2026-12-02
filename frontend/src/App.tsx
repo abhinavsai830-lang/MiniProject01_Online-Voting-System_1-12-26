@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   ArrowDown,
   ArrowRight,
@@ -15,10 +15,11 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import type { Session } from '@supabase/supabase-js'
 import './App.css'
-import Workspace from './components/Workspace'
-import SignInDialog from './components/SignInDialog'
 import { getApiErrorMessage, getHealth, setAccessToken } from './services/api'
 import { supabase } from './services/auth'
+
+const Workspace = lazy(() => import('./components/Workspace'))
+const SignInDialog = lazy(() => import('./components/SignInDialog'))
 
 const principles = [
   {
@@ -103,7 +104,11 @@ function App() {
   }
 
   if (session) {
-    return <Workspace session={session} onSignOut={() => setSession(null)} />
+    return (
+      <Suspense fallback={<main className="auth-loading" role="status">Loading workspace…</main>}>
+        <Workspace session={session} onSignOut={() => setSession(null)} />
+      </Suspense>
+    )
   }
 
   function openSignIn() {
@@ -299,7 +304,11 @@ function App() {
           <span className="footer-status"><span className="footer-dot" /> Early access · not for public elections</span>
         </div>
       </footer>
-      {signInOpen && <SignInDialog onClose={() => setSignInOpen(false)} />}
+      {signInOpen && (
+        <Suspense fallback={<div className="auth-loading" role="status">Loading sign-in…</div>}>
+          <SignInDialog onClose={() => setSignInOpen(false)} />
+        </Suspense>
+      )}
     </div>
   )
 }

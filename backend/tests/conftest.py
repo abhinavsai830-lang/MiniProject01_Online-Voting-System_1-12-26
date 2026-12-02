@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 from uuid import UUID, uuid4
 
@@ -6,7 +7,17 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+# Keep unit tests isolated from developer .env host/env overrides (e.g. TRUSTED_HOSTS=localhost)
+# so Starlette TestClient ("testserver") and rate-limit tests behave deterministically.
+os.environ["APP_ENV"] = "development"
+os.environ["TRUSTED_HOSTS"] = "*"
+os.environ["REDIS_URL"] = ""
+os.environ["RATE_LIMIT_KEY_SECRET"] = ""
+
+from app.core.config import get_settings
 from app.models.base import Base
+
+get_settings.cache_clear()
 
 
 @pytest.fixture

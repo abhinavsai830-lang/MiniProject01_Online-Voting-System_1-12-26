@@ -22,6 +22,7 @@ from app.schemas.elections import ElectionStatus
 from app.schemas.voting import ResultSnapshot, VoteReceipt
 from app.security.auth import Principal
 from app.services.audit import record_event
+from app.services.notifications import notify_election_voters
 
 
 def utc_now() -> datetime:
@@ -34,7 +35,20 @@ def to_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
+def lock_election(db: Session, election_id: UUID) -> Election:
+    election = db.scalar(
+        select(Election)
+        .where(Election.id == election_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if election is None:
+        raise HTTPException(status_code=404, detail="Election not found")
+    return election
+
+
 def sync_lifecycle(db: Session, election: Election, request_id: str | None) -> bool:
+    election = lock_election(db, election.id)
     now = utc_now()
     changed = False
     if election.status == ElectionStatus.SCHEDULED.value and now >= to_utc(election.starts_at):
@@ -49,6 +63,13 @@ def sync_lifecycle(db: Session, election: Election, request_id: str | None) -> b
             resource_type="election",
             resource_id=election.id,
             request_id=request_id,
+        )
+        notify_election_voters(
+            db,
+            election=election,
+            event_type="election.opened",
+            title="Voting is open",
+            body=f"Voting is now open for {election.title}.",
         )
         changed = True
     if (
@@ -65,19 +86,35 @@ def sync_lifecycle(db: Session, election: Election, request_id: str | None) -> b
             resource_id=election.id,
             request_id=request_id,
         )
+        notify_election_voters(
+            db,
+            election=election,
+            event_type="election.closed",
+            title="Voting has closed",
+            body=f"Voting has closed for {election.title}.",
+        )
         changed = True
     return changed
 
 
 def ensure_configurable(election: Election) -> None:
-    if election.status not in {
-        ElectionStatus.DRAFT.value,
-        ElectionStatus.SCHEDULED.value,
-    } or utc_now() >= to_utc(election.starts_at):
+    if election.status == ElectionStatus.DRAFT.value:
+        return
+    if election.status != ElectionStatus.SCHEDULED.value or utc_now() >= to_utc(election.starts_at):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Election configuration is frozen",
         )
+
+
+def is_duplicate_participation_integrity_error(exc: IntegrityError) -> bool:
+    original = exc.orig
+    diagnostic = getattr(original, "diag", None)
+    return (
+        getattr(original, "sqlstate", None) == "23505"
+        and getattr(diagnostic, "constraint_name", None)
+        == "uq_participation_election_voter"
+    )
 
 
 def cast_ballot(
@@ -112,6 +149,7 @@ def cast_ballot(
                     select(Election)
                     .where(Election.id == election_id)
                     .with_for_update()
+                    .execution_options(populate_existing=True)
                 )
                 if election is None:
                     raise HTTPException(status_code=404, detail="Election not found")
@@ -168,6 +206,13 @@ def cast_ballot(
                                     resource_id=election.id,
                                     request_id=request_id,
                                 )
+                                notify_election_voters(
+                                    db,
+                                    election=election,
+                                    event_type="election.opened",
+                                    title="Voting is open",
+                                    body=f"Voting is now open for {election.title}.",
+                                )
                             election.status = ElectionStatus.CLOSED.value
                             record_event(
                                 db,
@@ -177,6 +222,13 @@ def cast_ballot(
                                 resource_type="election",
                                 resource_id=election.id,
                                 request_id=request_id,
+                            )
+                            notify_election_voters(
+                                db,
+                                election=election,
+                                event_type="election.closed",
+                                title="Voting has closed",
+                                body=f"Voting has closed for {election.title}.",
                             )
                         late_vote = True
                     else:
@@ -192,6 +244,13 @@ def cast_ballot(
                                 resource_type="election",
                                 resource_id=election.id,
                                 request_id=request_id,
+                            )
+                            notify_election_voters(
+                                db,
+                                election=election,
+                                event_type="election.opened",
+                                title="Voting is open",
+                                body=f"Voting is now open for {election.title}.",
                             )
                         elif election.status != ElectionStatus.ACTIVE.value:
                             raise HTTPException(status_code=409, detail="Election is not accepting votes")
@@ -248,6 +307,8 @@ def cast_ballot(
                         )
                         result = VoteReceipt(accepted=True, receipt_id=receipt_id)
     except IntegrityError as exc:
+        if not is_duplicate_participation_integrity_error(exc):
+            raise
         raise HTTPException(status_code=409, detail="A ballot has already been accepted") from exc
 
     if late_vote:
@@ -264,6 +325,7 @@ def publish_results(
     actor_id: UUID,
     request_id: str | None,
 ) -> ResultSnapshot:
+    election = lock_election(db, election.id)
     sync_lifecycle(db, election, request_id)
     if election.status != ElectionStatus.CLOSED.value:
         raise HTTPException(status_code=409, detail="Results can only be published after closure")
@@ -332,6 +394,13 @@ def publish_results(
         resource_id=election.id,
         request_id=request_id,
         metadata={"version": version},
+    )
+    notify_election_voters(
+        db,
+        election=election,
+        event_type="results.published",
+        title="Election results are published",
+        body=f"Results are now available for {election.title}.",
     )
     db.commit()
     return ResultSnapshot.model_validate(snapshot_data)

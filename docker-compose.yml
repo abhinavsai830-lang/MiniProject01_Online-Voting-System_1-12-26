@@ -27,6 +27,9 @@ services:
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_AUDIENCE: ${SUPABASE_AUDIENCE:-authenticated}
       PLATFORM_ADMIN_USER_ID: ${PLATFORM_ADMIN_USER_ID:-}
+      REDIS_URL: ${REDIS_URL:-}
+      RATE_LIMIT_KEY_SECRET: ${RATE_LIMIT_KEY_SECRET:-}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-*}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080}
     ports:
       - "8000:8000"
@@ -45,6 +48,7 @@ services:
       context: ./frontend
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+        VITE_DEPLOYMENT_TARGET: local-compose
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
         VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
         VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}

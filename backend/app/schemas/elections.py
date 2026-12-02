@@ -8,6 +8,15 @@ from pydantic import Field, field_validator, model_validator
 from app.schemas.common import APIModel
 
 
+def _strip_nonblank_title(value: object) -> object:
+    if not isinstance(value, str):
+        return value
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError("Election title cannot be blank")
+    return normalized
+
+
 class ElectionStatus(StrEnum):
     DRAFT = "draft"
     SCHEDULED = "scheduled"
@@ -25,13 +34,10 @@ class ElectionCreate(APIModel):
     starts_at: datetime
     ends_at: datetime
 
-    @field_validator("title")
+    @field_validator("title", mode="before")
     @classmethod
-    def strip_title(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("Election title cannot be blank")
-        return normalized
+    def strip_title(cls, value: object) -> object:
+        return _strip_nonblank_title(value)
 
     @field_validator("timezone")
     @classmethod
@@ -63,6 +69,11 @@ class ElectionUpdate(APIModel):
     timezone: str | None = Field(default=None, min_length=1, max_length=64)
     starts_at: datetime | None = None
     ends_at: datetime | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def strip_title(cls, value: object) -> object:
+        return _strip_nonblank_title(value)
 
     @model_validator(mode="after")
     def validate_times(self):
@@ -127,6 +138,12 @@ class CandidateUpdate(APIModel):
             raise ValueError("Candidate name cannot be blank")
         return normalized
 
+    @model_validator(mode="after")
+    def reject_null_active_state(self) -> "CandidateUpdate":
+        if "is_active" in self.model_fields_set and self.is_active is None:
+            raise ValueError("Candidate active state cannot be null")
+        return self
+
 
 class CandidateResponse(APIModel):
     id: UUID
@@ -135,3 +152,10 @@ class CandidateResponse(APIModel):
     biography: str | None
     affiliation: str | None
     is_active: bool
+
+
+class ElectionVoterResponse(APIModel):
+    voter_id: UUID
+    email: str | None = None
+    display_name: str | None = None
+    is_eligible: bool

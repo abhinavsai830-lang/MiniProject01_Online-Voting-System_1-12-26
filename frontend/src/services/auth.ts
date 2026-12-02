@@ -9,7 +9,11 @@ function isValidSupabaseUrl(value: string): boolean {
   try {
     const url = new URL(value)
     return (
-      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      (import.meta.env.PROD
+        ? url.protocol === 'https:' &&
+          !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+          !url.hostname.endsWith('.localhost')
+        : url.protocol === 'https:' || url.protocol === 'http:') &&
       url.hostname.length > 0 &&
       !url.username &&
       !url.password
@@ -44,7 +48,7 @@ const missingConfigurationMessage =
   'Authentication configuration is incomplete. Set VITE_SUPABASE_URL and ' +
   'VITE_SUPABASE_PUBLISHABLE_KEY in the project-root .env.local file, then restart Vite or rebuild.'
 const invalidUrlMessage =
-  'VITE_SUPABASE_URL must be a valid HTTP or HTTPS URL without embedded credentials.'
+  'VITE_SUPABASE_URL must use HTTPS in production and must not contain embedded credentials.'
 const invalidKeyMessage =
   'Invalid Supabase browser key. Use a publishable key or legacy anon key; secret and service-role keys are not accepted.'
 

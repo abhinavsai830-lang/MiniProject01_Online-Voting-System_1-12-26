@@ -8,9 +8,12 @@ interface SignInDialogProps {
 }
 
 function SignInDialog({ onClose }: SignInDialogProps) {
+  const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
@@ -26,19 +29,102 @@ function SignInDialog({ onClose }: SignInDialogProps) {
     event.preventDefault()
     if (!supabase) return
     setError('')
+    setNotice('')
     setSubmitting(true)
     try {
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      })
-      if (signInError) setError(getApiErrorMessage(signInError))
-      else onClose()
+      const normalizedEmail = email.trim()
+      if (mode === 'sign-up') {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password,
+          options: { emailRedirectTo: window.location.origin },
+        })
+        if (signUpError) {
+          const message = getApiErrorMessage(signUpError)
+          setError(
+            /already (?:registered|exists)/i.test(message)
+              ? 'Unable to create the account. If you already have an account, sign in instead.'
+              : message,
+          )
+        } else if (data.session) {
+          setPassword('')
+          onClose()
+        } else {
+          setPassword('')
+          setConfirmationEmail(normalizedEmail)
+          setNotice(
+            'If this address can be registered, check your email for a confirmation link. ' +
+              'After confirming, return here to sign in.',
+          )
+        }
+      } else {
+        const { data, error: signInError } = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password,
+        })
+        if (signInError) {
+          const errorCode =
+            'code' in signInError && typeof signInError.code === 'string'
+              ? signInError.code
+              : ''
+          if (errorCode === 'email_not_confirmed' || /email not confirmed/i.test(signInError.message)) {
+            setConfirmationEmail(normalizedEmail)
+            setNotice(
+              'Confirm your email using the link in your inbox. You can resend the confirmation below.',
+            )
+          } else {
+            setError(getApiErrorMessage(signInError))
+          }
+        } else if (data.session) {
+          setPassword('')
+          onClose()
+        } else {
+          setPassword('')
+          setConfirmationEmail(normalizedEmail)
+          setNotice(
+            'If this account requires email confirmation, follow the link in your inbox ' +
+              'and then sign in again.',
+          )
+        }
+      }
     } catch (signInError) {
       setError(getApiErrorMessage(signInError))
     } finally {
       setSubmitting(false)
     }
+  }
+
+  async function resendConfirmation() {
+    if (!supabase || !confirmationEmail) return
+    setError('')
+    setNotice('')
+    setSubmitting(true)
+    try {
+      const { error: resendError } = await supabase.auth.resend({
+        type: 'signup',
+        email: confirmationEmail,
+        options: { emailRedirectTo: window.location.origin },
+      })
+      if (resendError) {
+        setError(getApiErrorMessage(resendError))
+      } else {
+        setNotice(
+          'If confirmation is still required, a new link has been sent to your email.',
+        )
+      }
+    } catch (resendError) {
+      setError(getApiErrorMessage(resendError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  function changeMode(nextMode: 'sign-in' | 'sign-up') {
+    setMode(nextMode)
+    setPassword('')
+    setConfirmationEmail(null)
+    setError('')
+    setNotice('')
   }
 
   return (
@@ -56,39 +142,82 @@ function SignInDialog({ onClose }: SignInDialogProps) {
         </button>
         <span className="dialog-mark"><LockKeyhole size={19} /></span>
         <p className="section-kicker">Secure access</p>
-        <h2 id="signin-title">Welcome back.</h2>
+        <h2 id="signin-title">
+          {confirmationEmail
+            ? 'Check your email.'
+            : mode === 'sign-in'
+              ? 'Welcome back.'
+              : 'Create your account.'}
+        </h2>
         <p className="dialog-intro">
-          Sign in with the account provisioned by your organization.
+          {confirmationEmail
+            ? 'Email confirmation may be required before you can sign in.'
+            : mode === 'sign-in'
+              ? 'Sign in to access your organization workspace.'
+              : 'Register with email and password. Organization access is assigned separately.'}
         </p>
         {supabase ? (
-          <form className="signin-form" onSubmit={(event) => void submit(event)}>
-            <label>
-              Email address
-              <input
-                type="email"
-                autoComplete="username"
-                autoFocus
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-            </label>
-            {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="button button-primary signin-submit" disabled={submitting}>
-              {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={16} />
-            </button>
-            <p className="form-footnote">Account creation is managed by your organization.</p>
-          </form>
+          confirmationEmail ? (
+            <div className="signin-form">
+              {notice && <p className="configuration-note" role="status">{notice}</p>}
+              {error && <p className="form-error" role="alert">{error}</p>}
+              <button
+                className="button button-primary signin-submit"
+                type="button"
+                disabled={submitting}
+                onClick={() => void resendConfirmation()}
+              >
+                {submitting ? 'Sending…' : 'Resend confirmation email'}
+              </button>
+              <button
+                className="auth-mode-toggle"
+                type="button"
+                onClick={() => changeMode('sign-in')}
+              >
+                Back to sign in
+              </button>
+            </div>
+          ) : (
+            <>
+              <form className="signin-form" onSubmit={(event) => void submit(event)}>
+                <label>
+                  Email address
+                  <input
+                    type="email"
+                    autoComplete="username"
+                    autoFocus
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Password
+                  <input
+                    type="password"
+                    autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                  />
+                </label>
+                {error && <p className="form-error" role="alert">{error}</p>}
+                <button className="button button-primary signin-submit" disabled={submitting}>
+                  {submitting
+                    ? mode === 'sign-up' ? 'Creating account…' : 'Signing in…'
+                    : mode === 'sign-up' ? 'Create account' : 'Sign in'}
+                  <ArrowRight size={16} />
+                </button>
+              </form>
+              <button
+                className="auth-mode-toggle"
+                type="button"
+                onClick={() => changeMode(mode === 'sign-in' ? 'sign-up' : 'sign-in')}
+              >
+                {mode === 'sign-in' ? 'New here? Create an account' : 'Already registered? Sign in'}
+              </button>
+            </>
+          )
         ) : (
           <p className="configuration-note" role="status">
             {supabaseConfigurationError ?? 'Supabase authentication is unavailable.'}
