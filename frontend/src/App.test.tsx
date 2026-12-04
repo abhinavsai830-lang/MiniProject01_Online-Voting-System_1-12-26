@@ -22,6 +22,7 @@ const authMocks = vi.hoisted(() => ({
 
 const apiMocks = vi.hoisted(() => ({
   getHealth: vi.fn(),
+  getAiStatus: vi.fn(),
   getMyNotifications: vi.fn(),
   getProfile: vi.fn(),
   getMyOrganizations: vi.fn(),
@@ -64,6 +65,8 @@ vi.mock('./services/api', () => ({
   getEligibility: vi.fn(),
   getResults: vi.fn(),
   getTurnout: vi.fn(),
+  askAiAssistant: vi.fn(),
+  generateAdminAiDraft: vi.fn(),
   deleteCandidate: vi.fn(),
   deleteElection: vi.fn(),
   updateProfile: vi.fn(),
@@ -112,6 +115,11 @@ describe('landing page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     apiMocks.getHealth.mockResolvedValue({ status: 'ok', service: 'Voting API' })
+    apiMocks.getAiStatus.mockResolvedValue({
+      enabled: false,
+      admin_drafting_enabled: false,
+      provider_configured: false,
+    })
     apiMocks.getProfile.mockResolvedValue({
       id: 'user-id',
       email: 'voter@example.com',

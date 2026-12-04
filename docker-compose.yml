@@ -31,6 +31,13 @@ services:
       RATE_LIMIT_KEY_SECRET: ${RATE_LIMIT_KEY_SECRET:-}
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-*}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080}
+      AI_ASSISTANT_ENABLED: ${AI_ASSISTANT_ENABLED:-false}
+      AI_ADMIN_DRAFTING_ENABLED: ${AI_ADMIN_DRAFTING_ENABLED:-false}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      AI_PROVIDER_BASE_URL: ${AI_PROVIDER_BASE_URL:-https://api.openai.com/v1}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-12}
+      AI_MAX_TOKENS: ${AI_MAX_TOKENS:-500}
     ports:
       - "8000:8000"
     depends_on:

@@ -46,6 +46,9 @@ project.
 | `GET /api/v1/organizations/{organization_id}/audit` | Read organization-scoped audit history for organization administrators and auditors; supports UTC date range, action type, actor, election, limit, and offset filters. |
 | `GET /api/v1/users/me/notifications` | List only the caller's persistent in-app notifications, with unread filter and pagination. |
 | `POST /api/v1/users/me/notifications/{notification_id}/read` | Mark only the caller's notification as read. |
+| `GET /api/v1/ai/status` | Return feature-flag availability for the optional AI Election Assistant (`AI_ASSISTANT_ENABLED`). |
+| `POST /api/v1/ai/assistant` | Read-only, grounded voter Q&A backed by approved election/candidate/policy sources; rate-limited and gated by `AI_ASSISTANT_ENABLED`. |
+| `POST /api/v1/ai/admin/draft` | Draft-only administrative communication preview for authorized admins/managers (`AI_ADMIN_DRAFTING_ENABLED`); never auto-publishes or sends notifications. |
 
 Authenticated browser clients may also subscribe to Supabase Postgres Changes
 for `public.notifications`, filtered by their own `recipient_id`. This requires

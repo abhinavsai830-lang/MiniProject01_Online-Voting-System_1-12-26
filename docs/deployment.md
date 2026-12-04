@@ -90,6 +90,12 @@ fallback credentials in production.
 4. Confirm Render's `/ready` check is green. It verifies PostgreSQL and Redis;
    `/health` is liveness-only. Logs are emitted as JSON with request IDs and do
    not include request bodies or authorization headers.
+5. **Optional AI Election Assistant:** Set `AI_ASSISTANT_ENABLED=true` (and
+   optionally `AI_ADMIN_DRAFTING_ENABLED=true`) plus `AI_API_KEY`, `AI_MODEL`,
+   and an HTTPS `AI_PROVIDER_BASE_URL` in Render's environment/secret settings.
+   Leave `AI_ASSISTANT_ENABLED=false` to keep the AI endpoints disabled without
+   affecting voting or administration. Never place `AI_API_KEY` in Vercel or any
+   `VITE_*` variable.
 
 ### Supabase schema release and Realtime
 

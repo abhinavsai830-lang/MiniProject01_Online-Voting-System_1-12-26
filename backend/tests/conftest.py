@@ -13,6 +13,9 @@ os.environ["APP_ENV"] = "development"
 os.environ["TRUSTED_HOSTS"] = "*"
 os.environ["REDIS_URL"] = ""
 os.environ["RATE_LIMIT_KEY_SECRET"] = ""
+os.environ["AI_ASSISTANT_ENABLED"] = "false"
+os.environ["AI_ADMIN_DRAFTING_ENABLED"] = "false"
+os.environ["AI_API_KEY"] = ""
 
 from app.core.config import get_settings
 from app.models.base import Base

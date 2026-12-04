@@ -103,3 +103,19 @@ def test_accepts_explicit_secure_production_settings() -> None:
 def test_rejects_unsafe_production_settings(setting: str, value: str) -> None:
     with pytest.raises(ValidationError):
         _production_settings(**{setting: value})
+
+
+def test_ai_settings_keep_api_key_secret_and_require_https_in_production() -> None:
+    settings = Settings(
+        _env_file=None,
+        ai_assistant_enabled=True,
+        ai_api_key="sk-secret-value-123456",
+    )
+    assert "sk-secret-value-123456" not in repr(settings)
+
+    with pytest.raises(ValidationError):
+        _production_settings(
+            ai_assistant_enabled="true",
+            ai_api_key="sk-secret-value-123456",
+            ai_provider_base_url="http://insecure.example.org/v1",
+        )

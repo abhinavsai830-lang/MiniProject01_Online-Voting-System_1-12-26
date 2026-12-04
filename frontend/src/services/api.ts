@@ -195,6 +195,47 @@ export interface ResultSnapshot {
   tied_candidate_ids: string[]
 }
 
+export interface AiSourceReference {
+  title: string
+  kind: 'election' | 'candidates' | 'results' | 'policy' | 'faq'
+  reference: string
+}
+
+export interface AiHistoryTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface AiAssistantResponse {
+  answer: string
+  sources: AiSourceReference[]
+  grounded: boolean
+  fallback_used: boolean
+  refused_reason?: string | null
+}
+
+export type AiDraftType =
+  | 'announcement'
+  | 'voter_notification'
+  | 'faq'
+  | 'policy_summary'
+  | 'candidate_summary'
+
+export interface AiAdminDraftResponse {
+  draft_type: AiDraftType
+  title: string
+  content: string
+  sources: AiSourceReference[]
+  requires_admin_review: true
+  fallback_used: boolean
+}
+
+export interface AiStatusResponse {
+  enabled: boolean
+  admin_drafting_enabled: boolean
+  provider_configured: boolean
+}
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000',
   timeout: 10_000,
@@ -500,5 +541,29 @@ export async function getResults(electionId: string): Promise<ResultSnapshot> {
   const { data } = await api.get<ResultSnapshot>(
     `/api/v1/elections/${electionId}/results`,
   )
+  return data
+}
+
+export async function getAiStatus(): Promise<AiStatusResponse> {
+  const { data } = await api.get<AiStatusResponse>('/api/v1/ai/status')
+  return data
+}
+
+export async function askAiAssistant(payload: {
+  question: string
+  organization_id?: string
+  election_id?: string
+  history?: AiHistoryTurn[]
+}): Promise<AiAssistantResponse> {
+  const { data } = await api.post<AiAssistantResponse>('/api/v1/ai/assistant', payload)
+  return data
+}
+
+export async function generateAdminAiDraft(payload: {
+  election_id: string
+  draft_type: AiDraftType
+  notes?: string
+}): Promise<AiAdminDraftResponse> {
+  const { data } = await api.post<AiAdminDraftResponse>('/api/v1/ai/admin/draft', payload)
   return data
 }

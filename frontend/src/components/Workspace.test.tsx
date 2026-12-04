@@ -9,11 +9,14 @@ const apiMocks = vi.hoisted(() => ({
   addOrganizationMember: vi.fn(),
   assignElectionManager: vi.fn(),
   assignVoter: vi.fn(),
+  askAiAssistant: vi.fn(),
   castVote: vi.fn(),
   createElection: vi.fn(),
   createOrganization: vi.fn(),
   deleteCandidate: vi.fn(),
   deleteElection: vi.fn(),
+  generateAdminAiDraft: vi.fn(),
+  getAiStatus: vi.fn(),
   getBallot: vi.fn(),
   getCandidates: vi.fn(),
   getElections: vi.fn(),
@@ -209,6 +212,11 @@ describe('voter ballot workflow', () => {
     ])
     apiMocks.getResults.mockResolvedValue(null)
     apiMocks.getTurnout.mockResolvedValue(null)
+    apiMocks.getAiStatus.mockResolvedValue({
+      enabled: false,
+      admin_drafting_enabled: false,
+      provider_configured: false,
+    })
   })
 
   it('explains secure first-admin setup when the account has no organization', async () => {

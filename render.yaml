@@ -27,3 +27,17 @@ services:
         sync: false
       - key: TRUSTED_HOSTS
         sync: false
+      - key: AI_ASSISTANT_ENABLED
+        value: "false"
+      - key: AI_ADMIN_DRAFTING_ENABLED
+        value: "false"
+      - key: AI_MODEL
+        value: gpt-4o-mini
+      - key: AI_PROVIDER_BASE_URL
+        value: https://api.openai.com/v1
+      - key: AI_TIMEOUT_SECONDS
+        value: "12"
+      - key: AI_MAX_TOKENS
+        value: "500"
+      - key: AI_API_KEY
+        sync: false

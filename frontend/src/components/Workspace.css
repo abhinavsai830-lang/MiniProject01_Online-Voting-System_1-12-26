@@ -218,8 +218,39 @@
   .signin-dialog { padding: 28px 22px; }
 }
 
+.ai-widget-container { position: fixed; z-index: 30; right: 20px; bottom: 20px; display: grid; justify-items: end; gap: 10px; max-width: calc(100vw - 24px); }
+.ai-launcher { padding: 10px 14px; border: 0; border-radius: 999px; cursor: pointer; box-shadow: 0 10px 26px rgba(35, 51, 47, .2); }
+.ai-chat-panel { width: min(390px, calc(100vw - 24px)); max-height: min(72vh, 540px); display: grid; grid-template-rows: auto auto minmax(160px, 1fr) auto; border: 1px solid #dfe3d8; border-radius: 10px; background: #fffefa; box-shadow: 0 20px 52px rgba(24, 38, 30, .2); overflow: hidden; }
+.ai-chat-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 15px; border-bottom: 1px solid #eceee7; background: #f7f8f1; }
+.ai-chat-title { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.ai-chat-title strong { display: block; color: #2b3f35; font-size: 12px; }
+.ai-chat-title small { display: block; color: #7a857d; font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+.ai-badge-icon { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 8px; color: var(--green); background: #e8efe6; flex: 0 0 auto; }
+.ai-neutrality-note { display: flex; align-items: center; gap: 6px; margin: 0; padding: 7px 14px; border-bottom: 1px solid #f0f1ea; color: #5d7063; background: #fbfcf8; font-size: 9px; }
+.ai-messages { display: grid; align-content: start; gap: 9px; padding: 13px 14px; overflow-y: auto; }
+.ai-message { padding: 10px 12px; border-radius: 7px; font-size: 11px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-message p { margin: 0; }
+.ai-message-user { justify-self: end; max-width: 86%; color: white; background: var(--green); }
+.ai-message-assistant { justify-self: start; max-width: 94%; border: 1px solid #e6e9df; color: #394a40; background: white; }
+.ai-sources { margin-top: 8px; padding-top: 7px; border-top: 1px solid #eef0e9; color: #748078; font-size: 9px; }
+.ai-sources span { font-weight: 700; }
+.ai-sources ul { margin: 4px 0 0; padding-left: 15px; display: grid; gap: 2px; }
+.ai-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-suggestion-chip { padding: 6px 9px; border: 1px solid #dce2d8; border-radius: 6px; color: #4e6356; background: #f8faf4; font-size: 10px; text-align: left; cursor: pointer; }
+.ai-suggestion-chip:hover { border-color: #9ab6a7; background: #eff4eb; }
+.ai-input-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #eceee7; background: #fbfaf6; }
+.ai-input-form input { flex: 1; min-width: 0; }
+.ai-send-button { padding: 9px 12px; border: 0; cursor: pointer; flex: 0 0 auto; }
+.ai-draft-panel { margin-top: 18px; padding: 16px; border: 1px solid #e6e9df; border-radius: 6px; background: #fafbf6; }
+.ai-draft-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.ai-draft-header h3 { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: #53645a; font-size: 11px; }
+.ai-draft-output { margin-top: 12px; padding: 12px; border: 1px solid #dfe4da; border-radius: 5px; background: white; }
+.ai-draft-output-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: #36493f; font-size: 11px; }
+.ai-draft-output pre { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: #526158; font-family: inherit; font-size: 11px; line-height: 1.6; }
+.ai-draft-output small { color: #849087; font-size: 9px; }
+
 @media print {
-  .workspace-topbar, .workspace-sidebar, .management-panel, .voter-panel, .audit-viewer, .elections-card, .results-actions, .back-link { display: none !important; }
+  .workspace-topbar, .workspace-sidebar, .management-panel, .voter-panel, .audit-viewer, .elections-card, .results-actions, .back-link, .ai-widget-container { display: none !important; }
   .workspace-shell, .workspace-card, .results-panel { background: white !important; border: 0 !important; box-shadow: none !important; }
   .workspace-grid { display: block !important; }
 }

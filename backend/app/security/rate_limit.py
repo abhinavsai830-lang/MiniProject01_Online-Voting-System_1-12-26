@@ -50,6 +50,8 @@ class DistributedRateLimiter:
     def policy_for(method: str, path: str, api_prefix: str = "/api/v1") -> RateLimitPolicy | None:
         if not path.startswith(f"{api_prefix}/"):
             return None
+        if method.upper() == "POST" and path.startswith(f"{api_prefix}/ai/"):
+            return RateLimitPolicy("ai-assistant", 15, 60)
         if method.upper() == "POST" and path.endswith("/votes"):
             return RateLimitPolicy("vote", 10, 60)
         if method.upper() == "POST" and "/voters/import" in path:

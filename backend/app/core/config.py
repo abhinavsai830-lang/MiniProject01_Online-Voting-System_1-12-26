@@ -28,6 +28,13 @@ class Settings(BaseSettings):
         "http://localhost:5173,http://127.0.0.1:5173,"
         "http://localhost:8080,http://127.0.0.1:8080"
     )
+    ai_assistant_enabled: bool = False
+    ai_admin_drafting_enabled: bool = False
+    ai_api_key: SecretStr | None = None
+    ai_model: str = "gpt-4o-mini"
+    ai_provider_base_url: str = "https://api.openai.com/v1"
+    ai_timeout_seconds: float = 12.0
+    ai_max_tokens: int = 500
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ENV_FILE,
@@ -67,12 +74,27 @@ class Settings(BaseSettings):
         "platform_admin_user_id",
         "redis_url",
         "rate_limit_key_secret",
+        "ai_api_key",
         mode="before",
     )
     @classmethod
     def normalize_empty_optional_setting(cls, value: object) -> object:
         if isinstance(value, str):
             return value.strip() or None
+        return value
+
+    @field_validator("ai_timeout_seconds")
+    @classmethod
+    def validate_ai_timeout(cls, value: float) -> float:
+        if not 1.0 <= value <= 30.0:
+            raise ValueError("AI_TIMEOUT_SECONDS must be between 1 and 30")
+        return value
+
+    @field_validator("ai_max_tokens")
+    @classmethod
+    def validate_ai_max_tokens(cls, value: int) -> int:
+        if not 64 <= value <= 2000:
+            raise ValueError("AI_MAX_TOKENS must be between 64 and 2000")
         return value
 
     @property
@@ -135,6 +157,18 @@ class Settings(BaseSettings):
             "verify-full",
         }:
             raise ValueError("Production DATABASE_URL must require TLS")
+
+        if self.ai_assistant_enabled and self.ai_api_key is not None:
+            ai_url = urlsplit(self.ai_provider_base_url.strip())
+            if (
+                ai_url.scheme != "https"
+                or not ai_url.hostname
+                or ai_url.username
+                or ai_url.password
+                or ai_url.query
+                or ai_url.fragment
+            ):
+                raise ValueError("Production AI_PROVIDER_BASE_URL must use HTTPS without credentials")
         return self
 
     @staticmethod

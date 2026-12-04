@@ -24,6 +24,7 @@ import {
   createOrganization,
   deleteCandidate,
   deleteElection,
+  getAiStatus,
   getApiErrorMessage,
   getBallot,
   getCandidates,
@@ -53,6 +54,8 @@ import {
   type ResultSnapshot,
 } from '../services/api'
 import { supabase } from '../services/auth'
+import AdminAiDraftPanel from './AdminAiDraftPanel'
+import AiAssistantWidget from './AiAssistantWidget'
 import CsvVoterImport from './CsvVoterImport'
 import NotificationCenter from './NotificationCenter'
 import OrganizationAuditViewer from './OrganizationAuditViewer'
@@ -367,6 +370,11 @@ function Workspace({ session, onSignOut }: WorkspaceProps) {
   }, [])
 
   const profileQuery = useQuery({ queryKey: ['profile'], queryFn: getProfile })
+  const aiStatusQuery = useQuery({
+    queryKey: ['ai-status'],
+    queryFn: getAiStatus,
+    retry: false,
+  })
   const organizationsQuery = useQuery({
     queryKey: ['my-organizations'],
     queryFn: getMyOrganizations,
@@ -1224,6 +1232,9 @@ function Workspace({ session, onSignOut }: WorkspaceProps) {
                         electionId={activeElectionId}
                         disabled={!electionConfigurable}
                       />
+                      {aiStatusQuery.data?.admin_drafting_enabled && (
+                        <AdminAiDraftPanel electionId={activeElectionId} />
+                      )}
                       {electionVotersQuery.data && (
                         <section className="voter-directory" aria-label="Eligible voters">
                           <h3>Eligible voters ({electionVotersQuery.data.length})</h3>
@@ -1459,6 +1470,13 @@ function Workspace({ session, onSignOut }: WorkspaceProps) {
         )}
         <p className="workspace-disclaimer">Identity and ballot records are stored separately, but this design does not provide cryptographic anonymity.</p>
       </main>
+      {aiStatusQuery.data?.enabled && (
+        <AiAssistantWidget
+          organizationId={activeOrganizationId || undefined}
+          electionId={activeElectionId || undefined}
+          electionTitle={election?.title}
+        />
+      )}
     </div>
   )
 }
