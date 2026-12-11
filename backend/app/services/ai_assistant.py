@@ -746,7 +746,11 @@ async def answer_voter_question(
             fallback_used=False,
         )
     except (HTTPError, URLError, TimeoutError, OSError, ValueError, KeyError, IndexError) as exc:
-        logger.warning("ai.provider_unavailable", extra={"reason": type(exc).__name__})
+        logger.exception(
+    "ai.provider_unavailable: exception_type=%s, http_status=%s",
+    type(exc).__name__,
+    getattr(exc, "code", None),
+)
         return _answer_from_approved_sources(
             payload.question, context, fallback_used=True
         )
